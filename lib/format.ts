@@ -64,3 +64,8 @@ export function telLink(phone: string | null | undefined) {
   if (!phone) return null;
   return `tel:${phone.replace(/[^\d+]/g, "")}`;
 }
+
+/** Short name for a job: the dog's name if Bruno entered one, otherwise the service. */
+export function jobName(job: { dog_name: string | null; service: string }) {
+  return job.dog_name?.trim() || job.service;
+}

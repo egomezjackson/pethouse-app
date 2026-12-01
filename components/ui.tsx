@@ -28,7 +28,7 @@ export function DateBadge({ iso }: { iso: string }) {
 
 export type JobRow = {
   id: string;
-  dog_name: string;
+  dog_name: string | null;
   dog_breed: string | null;
   dog_size: string | null;
   service: string;

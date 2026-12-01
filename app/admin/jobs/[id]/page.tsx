@@ -5,7 +5,7 @@ import { Header } from "@/components/Header";
 import { SubmitButton } from "@/components/SubmitButton";
 import { JobSummary, StatusChip, type JobRow } from "@/components/ui";
 import { assignDirect, confirmResponse, deleteJob, sendJob, setJobStatus } from "@/app/actions/admin";
-import { fmtDate, fmtDateLong, fmtWindow, smsLink, telLink } from "@/lib/format";
+import { fmtDate, fmtDateLong, fmtWindow, jobName, smsLink, telLink } from "@/lib/format";
 
 type Resp = {
   id: string;
@@ -57,7 +57,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   });
   const assigned = team.find((g) => g.id === job.assigned_groomer_id);
   const canSend = job.status === "new" || job.status === "open";
-  const jobText = `${job.service} for ${job.dog_name} on ${fmtDate(job.confirmed_date ?? job.preferred_date)}, ${fmtWindow(
+  const jobText = `${job.dog_name ? `${job.service} for ${job.dog_name}` : job.service} on ${fmtDate(job.confirmed_date ?? job.preferred_date)}, ${fmtWindow(
     job.confirmed_start ?? job.window_start,
     job.confirmed_end ?? job.window_end,
   )}${job.area ? ` (${job.area})` : ""}`;

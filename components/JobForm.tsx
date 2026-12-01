@@ -40,11 +40,11 @@ export function JobForm({ today }: { today: string }) {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="label" htmlFor="dog_name">Dog&apos;s name</label>
+            <label className="label" htmlFor="dog_name">Dog&apos;s name <span className="font-normal text-navy/50">(optional)</span></label>
             <input className="field" id="dog_name" name="dog_name" placeholder="Luna" />
           </div>
           <div>
-            <label className="label" htmlFor="dog_breed">Breed</label>
+            <label className="label" htmlFor="dog_breed">Breed <span className="font-normal text-navy/50">(optional)</span></label>
             <input className="field" id="dog_breed" name="dog_breed" placeholder="Goldendoodle" />
           </div>
         </div>

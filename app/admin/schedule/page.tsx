@@ -3,7 +3,7 @@ import { Header } from "@/components/Header";
 import { SubmitButton } from "@/components/SubmitButton";
 import { WeekNav } from "@/components/ui";
 import { sendAvailabilityReminder } from "@/app/actions/admin";
-import { addDays, fmtDate, fmtWindow, planningWeek, todayISO, weekStart } from "@/lib/format";
+import { addDays, fmtDate, fmtWindow, jobName, planningWeek, todayISO, weekStart } from "@/lib/format";
 
 export default async function Schedule({ searchParams }: { searchParams: Promise<{ week?: string }> }) {
   const { supabase, profile } = await requireAdmin();
@@ -17,7 +17,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
     supabase.from("availability").select("*").gte("day", days[0]).lte("day", days[6]).order("start_time"),
     supabase
       .from("requests")
-      .select("id,confirmed_date,confirmed_start,confirmed_end,dog_name,assigned_groomer_id")
+      .select("id,confirmed_date,confirmed_start,confirmed_end,dog_name,service,assigned_groomer_id")
       .eq("status", "confirmed")
       .gte("confirmed_date", days[0])
       .lte("confirmed_date", days[6]),
@@ -53,7 +53,7 @@ export default async function Schedule({ searchParams }: { searchParams: Promise
                   {dayJobs.map((j) => (
                     <li key={j.id} className="rounded-xl bg-sun/25 px-2.5 py-1.5 text-sm">
                       ✂️ <span className="font-bold">{j.assigned_groomer_id ? name(j.assigned_groomer_id) : ""}</span>
-                      <span className="text-navy/70"> · {j.dog_name} {fmtWindow(j.confirmed_start, j.confirmed_end)}</span>
+                      <span className="text-navy/70"> · {jobName(j)} {fmtWindow(j.confirmed_start, j.confirmed_end)}</span>
                     </li>
                   ))}
                 </ul>

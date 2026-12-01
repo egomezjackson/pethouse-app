@@ -5,7 +5,7 @@ import { requireGroomer } from "@/lib/auth";
 import { emailHtml, sendEmail } from "@/lib/email";
 import { NOTIFY_EMAIL } from "@/lib/config";
 import { pushToAdmins } from "@/lib/push";
-import { addDays, fmtDate, fmtDateLong, fmtWindow } from "@/lib/format";
+import { addDays, fmtDate, fmtDateLong, fmtWindow, jobName } from "@/lib/format";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 
@@ -39,16 +39,16 @@ export async function respond(f: FormData) {
         : `${fmtDateLong(row.proposed_date)}, ${fmtWindow(row.proposed_start, row.proposed_end)}`;
     await pushToAdmins(supabase, {
       title: kind === "accept" ? `${profile.full_name} can take it ✅` : `${profile.full_name} proposed a time 🕑`,
-      body: `${job.dog_name} (${job.service}) · ${when}`,
+      body: `${jobName(job)} · ${when}`,
       url: `/admin/jobs/${request_id}`,
     });
     await sendEmail({
       to: NOTIFY_EMAIL,
-      subject: `${profile.full_name} ${kind === "accept" ? "can take" : "proposed a time for"} ${job.dog_name} (${fmtDate(job.preferred_date)})`,
+      subject: `${profile.full_name} ${kind === "accept" ? "can take" : "proposed a time for"} ${jobName(job)} (${fmtDate(job.preferred_date)})`,
       html: emailHtml({
         title: kind === "accept" ? `${profile.full_name} can take it ✅` : `${profile.full_name} proposed another time`,
         rows: [
-          ["Job", `${job.service} · ${job.dog_name}`],
+          ["Job", [job.service, job.dog_name].filter(Boolean).join(" · ")],
           ["Requested", `${fmtDateLong(job.preferred_date)}, ${fmtWindow(job.window_start, job.window_end)}`],
           [kind === "accept" ? "Can do" : "Proposed", when],
           ["Message", row.message],

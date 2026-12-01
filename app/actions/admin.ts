@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { emailHtml, sendEmail } from "@/lib/email";
-import { fmtDateLong, fmtWindow, planningWeek, fmtDate, addDays } from "@/lib/format";
+import { fmtDateLong, fmtWindow, planningWeek, fmtDate, addDays, jobName } from "@/lib/format";
 import { SUPABASE_KEY, SUPABASE_URL } from "@/lib/config";
 import type { FormState } from "@/app/actions/auth";
 import { pushToUsers } from "@/lib/push";
@@ -14,7 +14,7 @@ const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 
 type Job = {
   id: string;
-  dog_name: string;
+  dog_name: string | null;
   dog_breed: string | null;
   dog_size: string | null;
   service: string;
@@ -155,12 +155,12 @@ async function finalize(
   if (chosen) {
     await pushToUsers(supabase, [groomerId], {
       title: "✅ You're confirmed!",
-      body: `${j.service} · ${j.dog_name} · ${fmtDate(date)}, ${fmtWindow(start, end)}`,
+      body: `${[j.service, j.dog_name].filter(Boolean).join(" · ")} · ${fmtDate(date)}, ${fmtWindow(start, end)}`,
       url: "/groomer",
     });
     await sendEmail({
       to: chosen.email,
-      subject: `✅ Confirmed: ${j.dog_name} on ${fmtDate(date)}, ${fmtWindow(start, end)}`,
+      subject: `✅ Confirmed: ${jobName(j)} on ${fmtDate(date)}, ${fmtWindow(start, end)}`,
       html: emailHtml({
         title: `You're confirmed, ${chosen.full_name.split(" ")[0]}!`,
         intro: "Bruno confirmed this job for you. Details below.",
@@ -173,12 +173,12 @@ async function finalize(
   await pushToUsers(
     supabase,
     (people ?? []).filter((p) => p.id !== groomerId).map((p) => p.id),
-    { title: "Job filled", body: `${j.dog_name} on ${fmtDate(j.preferred_date)} went to another groomer. Thanks for answering!`, url: "/groomer" },
+    { title: "Job filled", body: `${jobName(j)} on ${fmtDate(j.preferred_date)} went to another groomer. Thanks for answering!`, url: "/groomer" },
   );
   if (otherEmails.length) {
     await sendEmail({
       bcc: otherEmails,
-      subject: `Job filled: ${j.dog_name} on ${fmtDate(j.preferred_date)}`,
+      subject: `Job filled: ${jobName(j)} on ${fmtDate(j.preferred_date)}`,
       html: emailHtml({
         title: "This job has been filled",
         intro: "Thanks for answering! Bruno gave this one to another groomer. More jobs are coming.",
