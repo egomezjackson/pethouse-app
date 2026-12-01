@@ -1,0 +1,64 @@
+# Pet House: groomer jobs app
+
+A small web app for Bruno (Pet House) to send grooming jobs to his groomers, collect their answers, confirm one, and collect weekly availability.
+
+## How it works
+
+**Bruno (admin)**
+1. A client messages Bruno with a time window. Bruno taps **+ New job** and enters the date, window, service, dog and area. The client's name is optional and only Bruno sees it.
+2. Bruno taps **Notify groomers**. Every approved groomer (or the ones he picks) gets an email. Groomers who said they're free in that window are shown first.
+3. Groomers answer **I can take it** or **Propose a different time**. Bruno gets an email for each answer.
+4. Bruno taps **Confirm [name]**. The chosen groomer gets a confirmation email, the others get "job filled", and Bruno gets a one-tap **Text** button to message the groomer from his phone.
+5. **Team** page: approve new sign-ups, pause groomers, reset passwords, copy the sign-up link.
+6. **Availability** page: everyone's times for the week, plus confirmed jobs.
+
+**Groomers**
+- Sign up at `/signup`. They can't see anything until Bruno approves them.
+- **Jobs**: open jobs (take it or propose a time) and their confirmed jobs.
+- **My availability**: tick days, set hours, or tap "Same as last week".
+- Every **Sunday at 9am Eastern** they get an email asking for next week's availability. Bruno gets a summary of who has and hasn't shared.
+
+Tip: on a phone, open the site and choose **Add to Home Screen** so it works like an app.
+
+Admin accounts are `brunofgjj@gmail.com` and `egomezjackson@gmail.com`. Signing up with either email makes you an admin automatically.
+
+## Turning on emails (one time, about 5 minutes)
+
+Emails are sent from Bruno's Gmail. Until this is set up, the app still works but no emails go out.
+
+1. Bruno turns on 2-Step Verification on his Google account (if it isn't already).
+2. He goes to https://myaccount.google.com/apppasswords, creates one called "Pet House", and copies the 16-letter password.
+3. In Vercel → project **pethouse** → Settings → Environment Variables, add:
+   - `GMAIL_USER` = `brunofgjj@gmail.com`
+   - `GMAIL_APP_PASSWORD` = the 16-letter password
+4. Redeploy (Deployments → ⋯ → Redeploy).
+
+## Where things live
+
+| Piece | Service | Notes |
+|---|---|---|
+| Code | GitHub repo `pethouse-app` | Any change pushed to `main` deploys automatically |
+| Website + Sunday job | Vercel project `pethouse` | Sunday job is in `vercel.json` |
+| Database + logins | Supabase project "Pet House" | Free plan |
+
+### Settings (Vercel → Environment Variables)
+- `CRON_SECRET`: protects the Sunday job (must match the value stored in the database)
+- `GMAIL_USER`, `GMAIL_APP_PASSWORD`: email sending
+- Optional: `NOTIFY_EMAIL` (who gets Bruno's alerts, default brunofgjj@gmail.com), `APP_TIMEZONE` (default America/New_York), `APP_URL`
+
+## Moving everything to Bruno's accounts
+
+1. **GitHub**: Repo → Settings → General → Danger Zone → *Transfer ownership* → Bruno's username. Enrique stays as a collaborator if Bruno adds him back.
+2. **Supabase**: Bruno creates a free organization. Enrique invites/joins it, then Project "Pet House" → Settings → General → *Transfer project* → Bruno's org. Add Enrique with the **Developer** role (not Admin), so it doesn't count against Enrique's 2 free projects. Nothing in the app needs changing; the URL and keys stay the same.
+3. **Vercel**: Project → Settings → General → *Transfer project* → Bruno's account, then reconnect the GitHub repo under Settings → Git. Environment variables move with the project.
+   Note: Vercel's free "Hobby" plan is meant for non-commercial use. Once Pet House relies on it for business, Vercel asks you to be on Pro ($20/month).
+
+## Good to know (free-plan limits)
+- Supabase pauses free projects after about a week with no activity. Normal weekly use (and the Sunday job) keeps it awake. If it ever pauses, open the Supabase dashboard and click **Resume**.
+- Gmail allows about 500 emails per day, which is plenty for this.
+
+## For developers
+Next.js 16 (App Router) + Supabase (Postgres, Auth, row-level security) + Tailwind 4 + Nodemailer.
+- `app/admin/*`: Bruno's screens. `app/groomer/*`: groomer screens. `app/actions/*`: server actions.
+- Supabase edge function `account`: creates accounts without email confirmation and lets admins reset passwords.
+- Database functions: `create_job` (admin only), `weekly_recipients` (Sunday job, needs the cron secret).

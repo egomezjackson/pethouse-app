@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #0088ff;
+  --color-brand-dark: #006fd6;
+  --color-sun: #ffb300;
+  --color-sun-dark: #e6a100;
+  --color-navy: #00243e;
+  --color-sky: #eaf4ff;
+  --font-display: "Fredoka", ui-rounded, system-ui, sans-serif;
+  --font-sans: "Nunito", ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background: var(--color-sky);
+  color: var(--color-navy);
+}
+
+@utility card {
+  @apply rounded-3xl bg-white p-5 shadow-[0_2px_0_rgba(0,36,62,0.06)] ring-1 ring-navy/5;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 font-bold transition active:scale-[0.98] disabled:opacity-60;
+}
+@utility btn-sun {
+  @apply btn bg-sun text-navy hover:bg-sun-dark;
+}
+@utility btn-navy {
+  @apply btn bg-navy text-white hover:bg-navy/90;
+}
+@utility btn-ghost {
+  @apply btn bg-white text-navy ring-1 ring-navy/15 hover:bg-sky;
+}
+@utility btn-sm {
+  @apply px-3.5 py-1.5 text-sm;
+}
+@utility field {
+  @apply w-full rounded-2xl border border-navy/15 bg-white px-4 py-3 text-base text-navy outline-none focus:border-brand focus:ring-2 focus:ring-brand/20;
+}
+@utility label {
+  @apply mb-1.5 block text-sm font-bold text-navy/80;
+}
+@utility chip {
+  @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold;
+}
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+}

@@ -1,0 +1,270 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requireAdmin } from "@/lib/auth";
+import { emailHtml, sendEmail } from "@/lib/email";
+import { fmtDateLong, fmtWindow, planningWeek, fmtDate, addDays } from "@/lib/format";
+import { SUPABASE_KEY, SUPABASE_URL } from "@/lib/config";
+import type { FormState } from "@/app/actions/auth";
+
+const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
+
+type Job = {
+  id: string;
+  dog_name: string;
+  dog_breed: string | null;
+  dog_size: string | null;
+  service: string;
+  area: string | null;
+  preferred_date: string;
+  window_start: string;
+  window_end: string;
+  notes: string | null;
+  status: string;
+};
+
+function jobRows(job: Job): [string, string | null][] {
+  return [
+    ["When", `${fmtDateLong(job.preferred_date)}, ${fmtWindow(job.window_start, job.window_end)}`],
+    ["Service", job.service],
+    ["Dog", [job.dog_name, job.dog_breed, job.dog_size].filter(Boolean).join(" · ")],
+    ["Area", job.area],
+    ["Notes", job.notes],
+  ];
+}
+
+async function notifyGroomers(job: Job, emails: string[], resend: boolean) {
+  await sendEmail({
+    bcc: emails,
+    subject: `${resend ? "Reminder: " : ""}New grooming job ${fmtDate(job.preferred_date)}, ${fmtWindow(job.window_start, job.window_end)}`,
+    html: emailHtml({
+      title: "New grooming job available 🐾",
+      intro: "Can you take it? Accept it or propose a time that works for you.",
+      rows: jobRows(job),
+      cta: { text: "Take it or propose a time", path: "/groomer" },
+    }),
+  });
+}
+
+export async function createJob(_: FormState, f: FormData): Promise<FormState> {
+  const { supabase } = await requireAdmin();
+  const { data: id, error } = await supabase.rpc("create_job", {
+    p_client: s(f, "client"),
+    p_dog_name: s(f, "dog_name"),
+    p_dog_breed: s(f, "dog_breed"),
+    p_dog_size: s(f, "dog_size"),
+    p_service: s(f, "service"),
+    p_area: s(f, "area"),
+    p_date: s(f, "date"),
+    p_start: s(f, "start"),
+    p_end: s(f, "end"),
+    p_notes: s(f, "notes"),
+  });
+  if (error) return { error: error.message };
+
+  if (f.get("send_now") === "on") {
+    const { data: groomers } = await supabase
+      .from("profiles")
+      .select("email")
+      .eq("role", "groomer")
+      .eq("status", "approved");
+    const { data: job } = await supabase
+      .from("requests")
+      .update({ status: "open", sent_at: new Date().toISOString() })
+      .eq("id", id)
+      .select()
+      .single();
+    if (job) await notifyGroomers(job as Job, (groomers ?? []).map((g) => g.email), false);
+  }
+  revalidatePath("/admin");
+  redirect(`/admin/jobs/${id}`);
+}
+
+export async function sendJob(f: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = s(f, "id");
+  const chosen = f.getAll("groomer").map(String);
+  let q = supabase.from("profiles").select("id,email").eq("role", "groomer").eq("status", "approved");
+  if (chosen.length) q = q.in("id", chosen);
+  const { data: groomers } = await q;
+  const { data: before } = await supabase.from("requests").select("status").eq("id", id).single();
+  const { data: job, error } = await supabase
+    .from("requests")
+    .update({ status: "open", sent_at: new Date().toISOString() })
+    .eq("id", id)
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  await notifyGroomers(job as Job, (groomers ?? []).map((g) => g.email), before?.status === "open");
+  revalidatePath(`/admin/jobs/${id}`);
+  revalidatePath("/admin");
+}
+
+async function finalize(
+  supabase: Awaited<ReturnType<typeof requireAdmin>>["supabase"],
+  id: string,
+  groomerId: string,
+  date: string,
+  start: string,
+  end: string,
+) {
+  const { data: job, error } = await supabase
+    .from("requests")
+    .update({
+      status: "confirmed",
+      assigned_groomer_id: groomerId,
+      confirmed_date: date,
+      confirmed_start: start,
+      confirmed_end: end,
+      confirmed_at: new Date().toISOString(),
+    })
+    .eq("id", id)
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+
+  await supabase.from("responses").update({ status: "selected" }).eq("request_id", id).eq("groomer_id", groomerId);
+  const { data: others } = await supabase
+    .from("responses")
+    .update({ status: "declined" })
+    .eq("request_id", id)
+    .neq("groomer_id", groomerId)
+    .select("groomer_id");
+
+  const ids = [groomerId, ...(others ?? []).map((o) => o.groomer_id)];
+  const { data: people } = await supabase.from("profiles").select("id,email,full_name").in("id", ids);
+  const chosen = people?.find((p) => p.id === groomerId);
+  const j = job as Job;
+  if (chosen) {
+    await sendEmail({
+      to: chosen.email,
+      subject: `✅ Confirmed: ${j.dog_name} on ${fmtDate(date)}, ${fmtWindow(start, end)}`,
+      html: emailHtml({
+        title: `You're confirmed, ${chosen.full_name.split(" ")[0]}!`,
+        intro: "Bruno confirmed this job for you. Details below.",
+        rows: [["Confirmed time", `${fmtDateLong(date)}, ${fmtWindow(start, end)}`], ...jobRows(j).slice(1)],
+        cta: { text: "See my jobs", path: "/groomer" },
+      }),
+    });
+  }
+  const otherEmails = (people ?? []).filter((p) => p.id !== groomerId).map((p) => p.email);
+  if (otherEmails.length) {
+    await sendEmail({
+      bcc: otherEmails,
+      subject: `Job filled: ${j.dog_name} on ${fmtDate(j.preferred_date)}`,
+      html: emailHtml({
+        title: "This job has been filled",
+        intro: "Thanks for answering! Bruno gave this one to another groomer. More jobs are coming.",
+        rows: jobRows(j).slice(0, 2),
+      }),
+    });
+  }
+  revalidatePath(`/admin/jobs/${id}`);
+  revalidatePath("/admin");
+}
+
+export async function confirmResponse(f: FormData) {
+  const { supabase } = await requireAdmin();
+  const { data: r, error } = await supabase
+    .from("responses")
+    .select("*, request:requests(*)")
+    .eq("id", s(f, "response_id"))
+    .single();
+  if (error || !r) throw new Error("Response not found");
+  const job = r.request as Job;
+  const date = r.kind === "propose" ? r.proposed_date : job.preferred_date;
+  const start = r.kind === "propose" ? r.proposed_start : job.window_start;
+  const end = r.kind === "propose" ? r.proposed_end : job.window_end;
+  await finalize(supabase, job.id, r.groomer_id, date, start, end);
+}
+
+export async function assignDirect(f: FormData) {
+  const { supabase } = await requireAdmin();
+  await finalize(supabase, s(f, "id"), s(f, "groomer_id"), s(f, "date"), s(f, "start"), s(f, "end"));
+}
+
+export async function setJobStatus(f: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = s(f, "id");
+  const status = s(f, "status");
+  if (!["new", "open", "cancelled", "completed"].includes(status)) throw new Error("Bad status");
+  const patch: Record<string, unknown> = { status };
+  if (status === "new" || status === "open") {
+    Object.assign(patch, { assigned_groomer_id: null, confirmed_date: null, confirmed_start: null, confirmed_end: null, confirmed_at: null });
+    await supabase.from("responses").update({ status: "pending" }).eq("request_id", id);
+  }
+  const { error } = await supabase.from("requests").update(patch).eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/admin/jobs/${id}`);
+  revalidatePath("/admin");
+}
+
+export async function deleteJob(f: FormData) {
+  const { supabase } = await requireAdmin();
+  const { error } = await supabase.from("requests").delete().eq("id", s(f, "id"));
+  if (error) throw new Error(error.message);
+  revalidatePath("/admin");
+  redirect("/admin");
+}
+
+export async function setGroomerStatus(f: FormData) {
+  const { supabase } = await requireAdmin();
+  const status = s(f, "status");
+  if (!["approved", "inactive", "pending"].includes(status)) throw new Error("Bad status");
+  const { data: p, error } = await supabase
+    .from("profiles")
+    .update({ status })
+    .eq("id", s(f, "id"))
+    .select()
+    .single();
+  if (error) throw new Error(error.message);
+  if (status === "approved" && p) {
+    await sendEmail({
+      to: p.email,
+      subject: "You're approved on Pet House 🎉",
+      html: emailHtml({
+        title: `Welcome to the team, ${String(p.full_name).split(" ")[0]}!`,
+        intro:
+          "Bruno approved your account. You'll get an email when there's a new job, and every Sunday a reminder to share your availability for the week.",
+        cta: { text: "Share my availability", path: "/groomer/availability" },
+      }),
+    });
+  }
+  revalidatePath("/admin/team");
+}
+
+export async function resetPassword(_: FormState, f: FormData): Promise<FormState> {
+  const { supabase } = await requireAdmin();
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/account`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${session?.access_token ?? ""}`,
+    },
+    body: JSON.stringify({ action: "reset_password", user_id: s(f, "id"), password: s(f, "password") }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) return { error: body.error || "Could not reset the password." };
+  return { ok: "Password changed. Send it to them privately." };
+}
+
+export async function sendAvailabilityReminder() {
+  const { supabase } = await requireAdmin();
+  const week = planningWeek();
+  const { data: groomers } = await supabase.from("profiles").select("email").eq("role", "groomer").eq("status", "approved");
+  await sendEmail({
+    bcc: (groomers ?? []).map((g) => g.email),
+    subject: `Share your availability for the week of ${fmtDate(week)}`,
+    html: emailHtml({
+      title: "When can you groom this week? 🐾",
+      intro: `Please add the days and times you can work between ${fmtDate(week)} and ${fmtDate(addDays(week, 6))}. It only takes a minute and helps Bruno send you the right jobs.`,
+      cta: { text: "Add my availability", path: `/groomer/availability?week=${week}` },
+    }),
+  });
+  revalidatePath("/admin/schedule");
+}
