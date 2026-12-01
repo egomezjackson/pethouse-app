@@ -18,7 +18,11 @@ A small web app for Bruno (Pet House) to send grooming jobs to his groomers, col
 - **My availability**: tick days, set hours, or tap "Same as last week".
 - Every **Sunday at 9am Eastern** they get an email asking for next week's availability. Bruno gets a summary of who has and hasn't shared.
 
-Tip: on a phone, open the site and choose **Add to Home Screen** so it works like an app.
+**Phone alerts (push notifications)**: each person taps **Turn on alerts** on their Jobs screen.
+- Android and computers: works right away in the browser.
+- iPhone: first Share → **Add to Home Screen**, open Pet House from that icon, then tap Turn on alerts (needs iOS 16.4 or newer).
+
+Every alert also goes out by email, so nobody misses a job if alerts are off.
 
 Admin accounts are `brunofgjj@gmail.com` and `egomezjackson@gmail.com`. Signing up with either email makes you an admin automatically.
 
@@ -44,6 +48,7 @@ Emails are sent from Bruno's Gmail. Until this is set up, the app still works bu
 ### Settings (Vercel → Environment Variables)
 - `CRON_SECRET`: protects the Sunday job (must match the value stored in the database)
 - `GMAIL_USER`, `GMAIL_APP_PASSWORD`: email sending
+- `VAPID_PRIVATE_KEY`: needed for phone alerts (its public half is in `lib/config.ts`)
 - Optional: `NOTIFY_EMAIL` (who gets Bruno's alerts, default brunofgjj@gmail.com), `APP_TIMEZONE` (default America/New_York), `APP_URL`
 
 ## Moving everything to Bruno's accounts
@@ -58,7 +63,7 @@ Emails are sent from Bruno's Gmail. Until this is set up, the app still works bu
 - Gmail allows about 500 emails per day, which is plenty for this.
 
 ## For developers
-Next.js 16 (App Router) + Supabase (Postgres, Auth, row-level security) + Tailwind 4 + Nodemailer.
+Next.js 16 (App Router) + Supabase (Postgres, Auth, row-level security) + Tailwind 4 + Nodemailer + Web Push (`public/sw.js`, `lib/push.ts`).
 - `app/admin/*`: Bruno's screens. `app/groomer/*`: groomer screens. `app/actions/*`: server actions.
 - Supabase edge function `account`: creates accounts without email confirmation and lets admins reset passwords.
 - Database functions: `create_job` (admin only), `weekly_recipients` (Sunday job, needs the cron secret).

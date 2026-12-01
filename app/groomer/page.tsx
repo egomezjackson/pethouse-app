@@ -4,6 +4,7 @@ import { Header } from "@/components/Header";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Empty, JobSummary, SectionTitle, type JobRow } from "@/components/ui";
 import { respond, withdraw } from "@/app/actions/groomer";
+import { PushToggle } from "@/components/PushToggle";
 import { addDays, fmtDate, fmtWindow, planningWeek, todayISO } from "@/lib/format";
 
 type Resp = {
@@ -46,6 +47,7 @@ export default async function GroomerHome() {
       <Header profile={profile} />
       <main className="mx-auto max-w-3xl px-4 pb-16">
         <h1 className="mt-6 text-3xl font-bold">Hi {profile.full_name.split(" ")[0]} ✂️</h1>
+        <PushToggle />
 
         {!count && (
           <Link href={`/groomer/availability?week=${week}`} className="card mt-4 flex items-center gap-3 bg-sun/20 ring-sun/40">

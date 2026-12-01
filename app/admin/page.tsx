@@ -2,10 +2,22 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { Header } from "@/components/Header";
 import { Empty, JobSummary, SectionTitle, StatusChip, type JobRow } from "@/components/ui";
-import { todayISO } from "@/lib/format";
+import { fmtDate, fmtWindow, todayISO } from "@/lib/format";
+import { confirmResponse } from "@/app/actions/admin";
+import { SubmitButton } from "@/components/SubmitButton";
+import { PushToggle } from "@/components/PushToggle";
 
 type Row = JobRow & {
-  responses: { id: string; kind: string; status: string }[];
+  responses: {
+    id: string;
+    kind: string;
+    status: string;
+    proposed_date: string | null;
+    proposed_start: string | null;
+    proposed_end: string | null;
+    message: string | null;
+    groomer: { full_name: string } | null;
+  }[];
   assigned: { full_name: string } | null;
   contact: { owner_name: string } | null;
 };
@@ -16,7 +28,7 @@ export default async function AdminHome() {
   const { data } = await supabase
     .from("requests")
     .select(
-      "*, responses(id,kind,status), assigned:profiles!requests_assigned_groomer_id_fkey(full_name), contact:request_contacts(owner_name)",
+      "*, responses(id,kind,status,proposed_date,proposed_start,proposed_end,message,groomer:profiles(full_name)), assigned:profiles!requests_assigned_groomer_id_fkey(full_name), contact:request_contacts(owner_name)",
     )
     .order("preferred_date", { ascending: true })
     .order("window_start", { ascending: true });
@@ -32,25 +44,48 @@ export default async function AdminHome() {
     .slice(0, 15);
 
   const card = (j: Row) => {
-    const answers = j.responses.filter((r) => r.status === "pending").length;
+    const answers = j.responses.filter((r) => r.status === "pending");
     return (
-      <Link key={j.id} href={`/admin/jobs/${j.id}`} className="card block transition hover:ring-brand/40">
-        <JobSummary
-          job={j}
-          extra={
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <StatusChip status={j.status} />
-              {j.status === "open" && (
-                <span className={`chip ${answers ? "bg-sun text-navy" : "bg-navy/5 text-navy/60"}`}>
-                  {answers ? `${answers} groomer${answers > 1 ? "s" : ""} answered` : "No answers yet"}
-                </span>
-              )}
-              {j.assigned && <span className="chip bg-emerald-50 text-emerald-800">✂️ {j.assigned.full_name}</span>}
-              {j.contact?.owner_name && <span className="chip bg-navy/5 text-navy/60">Client: {j.contact.owner_name}</span>}
-            </div>
-          }
-        />
-      </Link>
+      <div key={j.id} className="card">
+        <Link href={`/admin/jobs/${j.id}`} className="block">
+          <JobSummary
+            job={j}
+            extra={
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <StatusChip status={j.status} />
+                {j.status === "open" && answers.length === 0 && <span className="chip bg-navy/5 text-navy/60">No answers yet</span>}
+                {j.assigned && <span className="chip bg-emerald-50 text-emerald-800">✂️ {j.assigned.full_name}</span>}
+                {j.contact?.owner_name && <span className="chip bg-navy/5 text-navy/60">Client: {j.contact.owner_name}</span>}
+              </div>
+            }
+          />
+        </Link>
+        {j.status === "open" && answers.length > 0 && (
+          <ul className="mt-3 space-y-2 border-t border-navy/5 pt-3">
+            {answers.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-2 rounded-2xl bg-sky/70 px-3 py-2">
+                <div className="min-w-0 flex-1 text-sm">
+                  <span className="font-bold">{r.groomer?.full_name}</span>{" "}
+                  {r.kind === "accept" ? (
+                    <span className="font-semibold text-emerald-700">✅ said yes</span>
+                  ) : (
+                    <span className="font-semibold text-brand-dark">
+                      🕑 can do {fmtDate(r.proposed_date)}, {fmtWindow(r.proposed_start, r.proposed_end)}
+                    </span>
+                  )}
+                  {r.message && <span className="block text-navy/60">“{r.message}”</span>}
+                </div>
+                <form action={confirmResponse}>
+                  <input type="hidden" name="response_id" value={r.id} />
+                  <SubmitButton className="btn-sun btn-sm" pendingText="Confirming…">
+                    Confirm
+                  </SubmitButton>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     );
   };
 
@@ -67,6 +102,8 @@ export default async function AdminHome() {
             + New job
           </Link>
         </div>
+
+        <PushToggle />
 
         {notSent.length > 0 && (
           <>

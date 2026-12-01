@@ -28,3 +28,8 @@ export const SERVICES = [
 ];
 
 export const SIZES = ["Small (under 25 lb)", "Medium (25–50 lb)", "Large (50–90 lb)", "Extra large (90+ lb)"];
+
+// Public key for phone push alerts (the matching private key is the VAPID_PRIVATE_KEY env variable).
+export const VAPID_PUBLIC_KEY =
+  process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ||
+  "BGMatwpHrGJRbY-gYSy-kZiZ_nh1T-jdqCX_q7QRETp_NtD8TQ6utMIG8DtlrPYihH1gKY4bzlOIiiEvDWD5AWY";

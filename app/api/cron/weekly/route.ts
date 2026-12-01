@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { NOTIFY_EMAIL, SUPABASE_KEY, SUPABASE_URL } from "@/lib/config";
 import { emailHtml, sendEmail } from "@/lib/email";
 import { addDays, fmtDate, planningWeek } from "@/lib/format";
+import { sendPush, type PushTarget } from "@/lib/push";
 
 // Runs every Sunday (see vercel.json). Vercel sends "Authorization: Bearer <CRON_SECRET>".
 export async function GET(req: Request) {
@@ -17,6 +18,13 @@ export async function GET(req: Request) {
   const groomers = (data ?? []) as { email: string; full_name: string; has_next_week: boolean }[];
   const week = planningWeek();
   const range = `${fmtDate(week)} – ${fmtDate(addDays(week, 6))}`;
+
+  const { data: devices } = await supabase.rpc("weekly_push_targets", { p_secret: secret });
+  await sendPush(supabase, (devices ?? []) as PushTarget[], {
+    title: "When can you groom this week? 📅",
+    body: `Add your times for ${range}.`,
+    url: `/groomer/availability?week=${week}`,
+  });
 
   await sendEmail({
     bcc: groomers.map((g) => g.email),

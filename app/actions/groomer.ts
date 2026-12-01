@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireGroomer } from "@/lib/auth";
 import { emailHtml, sendEmail } from "@/lib/email";
 import { NOTIFY_EMAIL } from "@/lib/config";
+import { pushToAdmins } from "@/lib/push";
 import { addDays, fmtDate, fmtDateLong, fmtWindow } from "@/lib/format";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -36,6 +37,11 @@ export async function respond(f: FormData) {
       kind === "accept"
         ? `${fmtDateLong(job.preferred_date)}, ${fmtWindow(job.window_start, job.window_end)}`
         : `${fmtDateLong(row.proposed_date)}, ${fmtWindow(row.proposed_start, row.proposed_end)}`;
+    await pushToAdmins(supabase, {
+      title: kind === "accept" ? `${profile.full_name} can take it ✅` : `${profile.full_name} proposed a time 🕑`,
+      body: `${job.dog_name} (${job.service}) · ${when}`,
+      url: `/admin/jobs/${request_id}`,
+    });
     await sendEmail({
       to: NOTIFY_EMAIL,
       subject: `${profile.full_name} ${kind === "accept" ? "can take" : "proposed a time for"} ${job.dog_name} (${fmtDate(job.preferred_date)})`,

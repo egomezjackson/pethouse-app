@@ -7,6 +7,8 @@ import { emailHtml, sendEmail } from "@/lib/email";
 import { fmtDateLong, fmtWindow, planningWeek, fmtDate, addDays } from "@/lib/format";
 import { SUPABASE_KEY, SUPABASE_URL } from "@/lib/config";
 import type { FormState } from "@/app/actions/auth";
+import { pushToUsers } from "@/lib/push";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 
@@ -34,9 +36,23 @@ function jobRows(job: Job): [string, string | null][] {
   ];
 }
 
-async function notifyGroomers(job: Job, emails: string[], resend: boolean) {
+async function notifyGroomers(
+  supabase: SupabaseClient,
+  job: Job,
+  groomers: { id: string; email: string }[],
+  resend: boolean,
+) {
+  await pushToUsers(
+    supabase,
+    groomers.map((g) => g.id),
+    {
+      title: `${resend ? "Reminder: " : ""}New job ${fmtDate(job.preferred_date)} 🐾`,
+      body: `${job.service} · ${fmtWindow(job.window_start, job.window_end)}${job.area ? ` · ${job.area}` : ""}. Tap to take it.`,
+      url: "/groomer",
+    },
+  );
   await sendEmail({
-    bcc: emails,
+    bcc: groomers.map((g) => g.email),
     subject: `${resend ? "Reminder: " : ""}New grooming job ${fmtDate(job.preferred_date)}, ${fmtWindow(job.window_start, job.window_end)}`,
     html: emailHtml({
       title: "New grooming job available 🐾",
@@ -66,7 +82,7 @@ export async function createJob(_: FormState, f: FormData): Promise<FormState> {
   if (f.get("send_now") === "on") {
     const { data: groomers } = await supabase
       .from("profiles")
-      .select("email")
+      .select("id,email")
       .eq("role", "groomer")
       .eq("status", "approved");
     const { data: job } = await supabase
@@ -75,7 +91,7 @@ export async function createJob(_: FormState, f: FormData): Promise<FormState> {
       .eq("id", id)
       .select()
       .single();
-    if (job) await notifyGroomers(job as Job, (groomers ?? []).map((g) => g.email), false);
+    if (job) await notifyGroomers(supabase, job as Job, groomers ?? [], false);
   }
   revalidatePath("/admin");
   redirect(`/admin/jobs/${id}`);
@@ -96,7 +112,7 @@ export async function sendJob(f: FormData) {
     .select()
     .single();
   if (error) throw new Error(error.message);
-  await notifyGroomers(job as Job, (groomers ?? []).map((g) => g.email), before?.status === "open");
+  await notifyGroomers(supabase, job as Job, groomers ?? [], before?.status === "open");
   revalidatePath(`/admin/jobs/${id}`);
   revalidatePath("/admin");
 }
@@ -137,6 +153,11 @@ async function finalize(
   const chosen = people?.find((p) => p.id === groomerId);
   const j = job as Job;
   if (chosen) {
+    await pushToUsers(supabase, [groomerId], {
+      title: "✅ You're confirmed!",
+      body: `${j.service} · ${j.dog_name} · ${fmtDate(date)}, ${fmtWindow(start, end)}`,
+      url: "/groomer",
+    });
     await sendEmail({
       to: chosen.email,
       subject: `✅ Confirmed: ${j.dog_name} on ${fmtDate(date)}, ${fmtWindow(start, end)}`,
@@ -149,6 +170,11 @@ async function finalize(
     });
   }
   const otherEmails = (people ?? []).filter((p) => p.id !== groomerId).map((p) => p.email);
+  await pushToUsers(
+    supabase,
+    (people ?? []).filter((p) => p.id !== groomerId).map((p) => p.id),
+    { title: "Job filled", body: `${j.dog_name} on ${fmtDate(j.preferred_date)} went to another groomer. Thanks for answering!`, url: "/groomer" },
+  );
   if (otherEmails.length) {
     await sendEmail({
       bcc: otherEmails,
@@ -220,6 +246,7 @@ export async function setGroomerStatus(f: FormData) {
     .single();
   if (error) throw new Error(error.message);
   if (status === "approved" && p) {
+    await pushToUsers(supabase, [p.id], { title: "You're approved 🎉", body: "Welcome to the Pet House team!", url: "/groomer" });
     await sendEmail({
       to: p.email,
       subject: "You're approved on Pet House 🎉",
@@ -256,7 +283,12 @@ export async function resetPassword(_: FormState, f: FormData): Promise<FormStat
 export async function sendAvailabilityReminder() {
   const { supabase } = await requireAdmin();
   const week = planningWeek();
-  const { data: groomers } = await supabase.from("profiles").select("email").eq("role", "groomer").eq("status", "approved");
+  const { data: groomers } = await supabase.from("profiles").select("id,email").eq("role", "groomer").eq("status", "approved");
+  await pushToUsers(
+    supabase,
+    (groomers ?? []).map((g) => g.id),
+    { title: "When can you groom this week? 📅", body: `Add your times for the week of ${fmtDate(week)}.`, url: `/groomer/availability?week=${week}` },
+  );
   await sendEmail({
     bcc: (groomers ?? []).map((g) => g.email),
     subject: `Share your availability for the week of ${fmtDate(week)}`,

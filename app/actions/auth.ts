@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { SUPABASE_KEY, SUPABASE_URL, NOTIFY_EMAIL } from "@/lib/config";
 import { emailHtml, sendEmail } from "@/lib/email";
+import { pushToAdmins } from "@/lib/push";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -34,6 +35,8 @@ export async function signUp(_: FormState, formData: FormData): Promise<FormStat
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return { error: "Account created. Please log in." };
+
+  await pushToAdmins(supabase, { title: "New groomer sign-up", body: `${full_name} wants to join. Tap to approve.`, url: "/admin/team" });
 
   await sendEmail({
     to: NOTIFY_EMAIL,
