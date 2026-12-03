@@ -8,7 +8,9 @@ A small web app for Bruno (Pet House) to send grooming jobs to his groomers, col
 1. A client messages Bruno with a time window. Bruno taps **+ New job** and enters the date, window, service, dog and area. The client's name is optional and only Bruno sees it.
 2. Bruno taps **Notify groomers**. Every approved groomer (or the ones he picks) gets an email. Groomers who said they're free in that window are shown first.
 3. Groomers answer **I can take it** or **Propose a different time**. Bruno gets an email for each answer.
-4. Bruno taps **Confirm [name]**. The chosen groomer gets a confirmation email, the others get "job filled", and Bruno gets a one-tap **Text** button to message the groomer from his phone.
+4. Bruno taps **Confirm [name]**. The chosen groomer gets a confirmation email and alert. Groomers who weren't chosen just see "went to another groomer" in the app (no email). Bruno gets a one-tap **Text** button to message the groomer.
+4b. On the day, the groomer taps **I've arrived** (reminded to take a BEFORE photo), then **Mark job complete** (confirms before/after photos, optional note). Bruno gets an alert and the job moves to **Done — to review**.
+4c. **Payouts** page: what's owed per groomer with their Zelle/Venmo details. After paying outside the app, Bruno taps **I paid them** (amount, method, note). Groomers see "Paid" on their past jobs.
 5. **Edit job** changes the date, time, price or details (with an option to alert the groomers). **Cancel job** tells everyone who answered and the confirmed groomer.
 6. **Team** page: approve new sign-ups, pause groomers, reset passwords, copy the sign-up link.
 7. **History** page: every job by month with totals (jobs done, money, per groomer). Each job page has a timeline of everything that happened to it.
@@ -16,6 +18,7 @@ A small web app for Bruno (Pet House) to send grooming jobs to his groomers, col
 9. **Availability** page: everyone's times for the week, plus confirmed jobs.
 
 **Groomers**
+- Add how they get paid (Zelle, Venmo…) at sign-up or later under **Profile**. Only Bruno sees it.
 - Sign up at `/signup`. They can't see anything until Bruno approves them.
 - **Jobs**: open jobs (take it or propose a time) and their confirmed jobs.
 - **My availability**: tick days, set hours, or tap "Same as last week".
@@ -70,3 +73,8 @@ Next.js 16 (App Router) + Supabase (Postgres, Auth, row-level security) + Tailwi
 - `app/admin/*`: Bruno's screens. `app/groomer/*`: groomer screens. `app/actions/*`: server actions.
 - Supabase edge function `account`: creates accounts without email confirmation and lets admins reset passwords.
 - Database functions: `create_job` (admin only), `weekly_recipients` (Sunday job, needs the cron secret).
+
+## Next steps (not built yet)
+- Upload the before/after photos in the app (needs file storage, e.g. Supabase Storage).
+- Upload a payment receipt/screenshot when marking a payout.
+- Real payouts through a payment provider (today it's a manual record only).

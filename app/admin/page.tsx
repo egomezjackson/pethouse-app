@@ -20,6 +20,11 @@ type Row = JobRow & {
   }[];
   assigned: { full_name: string } | null;
   contact: { owner_name: string } | null;
+  arrived_at: string | null;
+  completed_at: string | null;
+  reviewed_at: string | null;
+  paid_at: string | null;
+  photos_taken: boolean | null;
 };
 
 export default async function AdminHome() {
@@ -37,9 +42,10 @@ export default async function AdminHome() {
 
   const notSent = jobs.filter((j) => j.status === "new");
   const waiting = jobs.filter((j) => j.status === "open");
-  const confirmed = jobs.filter((j) => j.status === "confirmed" && !isPast(j));
+  const confirmed = jobs.filter((j) => j.status === "confirmed");
+  const toReview = jobs.filter((j) => j.status === "completed" && !j.reviewed_at).reverse();
   const past = jobs
-    .filter((j) => ["completed", "cancelled"].includes(j.status) || (j.status === "confirmed" && isPast(j)))
+    .filter((j) => j.status === "cancelled" || (j.status === "completed" && j.reviewed_at))
     .reverse()
     .slice(0, 15);
 
@@ -55,6 +61,18 @@ export default async function AdminHome() {
                 <StatusChip status={j.status} />
                 {j.status === "open" && answers.length === 0 && <span className="chip bg-navy/5 text-navy/60">No answers yet</span>}
                 {j.assigned && <span className="chip bg-emerald-50 text-emerald-800">✂️ {j.assigned.full_name}</span>}
+                {j.status === "confirmed" && j.arrived_at && <span className="chip bg-sun/30 text-navy">📍 Arrived</span>}
+                {j.status === "confirmed" && !j.arrived_at && isPast(j) && <span className="chip bg-red-50 text-red-700">Not marked done yet</span>}
+                {j.status === "completed" && (
+                  <span className={`chip ${j.photos_taken ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>
+                    {j.photos_taken ? "📸 Photos taken" : "No photos confirmed"}
+                  </span>
+                )}
+                {j.status === "completed" && (
+                  <span className={`chip ${j.paid_at ? "bg-emerald-50 text-emerald-800" : "bg-sun/25 text-navy"}`}>
+                    {j.paid_at ? "💵 Paid" : "Not paid yet"}
+                  </span>
+                )}
                 {j.contact?.owner_name && <span className="chip bg-navy/5 text-navy/60">Client: {j.contact.owner_name}</span>}
               </div>
             }
@@ -117,6 +135,13 @@ export default async function AdminHome() {
           <div className="grid gap-3 md:grid-cols-2">{waiting.map(card)}</div>
         ) : (
           <Empty>No open jobs. Tap “New job” when a client reaches out.</Empty>
+        )}
+
+        {toReview.length > 0 && (
+          <>
+            <SectionTitle count={toReview.length}>Done — to review</SectionTitle>
+            <div className="grid gap-3 md:grid-cols-2">{toReview.map(card)}</div>
+          </>
         )}
 
         <SectionTitle count={confirmed.length}>Confirmed</SectionTitle>

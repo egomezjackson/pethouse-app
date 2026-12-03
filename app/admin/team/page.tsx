@@ -36,6 +36,11 @@ export default async function Team() {
             {p.email}
             {p.phone ? ` · ${p.phone}` : ""}
           </div>
+          {p.pay_handle && (
+            <div className="text-sm text-navy/60">
+              💵 {p.pay_method ?? "Pay"}: <span className="select-all font-semibold">{p.pay_handle}</span>
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {telLink(p.phone) && <a className="btn-ghost btn-sm" href={telLink(p.phone)!}>📞</a>}

@@ -9,6 +9,8 @@ export type Profile = {
   role: "admin" | "groomer";
   status: "pending" | "approved" | "inactive";
   created_at: string;
+  pay_method: string | null;
+  pay_handle: string | null;
 };
 
 export async function getSession() {

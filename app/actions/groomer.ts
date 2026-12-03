@@ -113,3 +113,40 @@ export async function copyPreviousWeek(f: FormData) {
   if (error) throw new Error(error.message);
   revalidatePath("/groomer/availability");
 }
+
+export async function checkIn(f: FormData) {
+  const { supabase } = await requireGroomer();
+  const { error } = await supabase.rpc("groomer_check_in", { p_request: s(f, "request_id") });
+  if (error) throw new Error(error.message);
+  revalidatePath("/groomer");
+}
+
+export async function completeJob(f: FormData) {
+  const { supabase, profile } = await requireGroomer();
+  const id = s(f, "request_id");
+  const photos = f.get("photos") === "on";
+  const { error } = await supabase.rpc("groomer_complete", { p_request: id, p_note: s(f, "note"), p_photos: photos });
+  if (error) throw new Error(error.message);
+  const { data: job } = await supabase.from("requests").select("*").eq("id", id).single();
+  if (job) {
+    await pushToAdmins(supabase, {
+      title: `Job done ✅ ${profile.full_name}`,
+      body: `${jobName(job)} · ${fmtDate(job.confirmed_date ?? job.preferred_date)}${photos ? " · photos taken" : " · no photos"}`,
+      url: `/admin/jobs/${id}`,
+    });
+  }
+  revalidatePath("/groomer");
+}
+
+export async function updateProfile(_: { error?: string; ok?: string } | undefined, f: FormData) {
+  const { supabase, profile } = await requireGroomer();
+  const full_name = s(f, "full_name");
+  if (!full_name) return { error: "Please enter your name." };
+  const { error } = await supabase
+    .from("profiles")
+    .update({ full_name, phone: s(f, "phone") || null, pay_method: s(f, "pay_method") || null, pay_handle: s(f, "pay_handle") || null })
+    .eq("id", profile.id);
+  if (error) return { error: error.message };
+  revalidatePath("/groomer/profile");
+  return { ok: "Saved." };
+}

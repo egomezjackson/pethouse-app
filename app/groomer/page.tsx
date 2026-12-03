@@ -2,35 +2,38 @@ import Link from "next/link";
 import { requireGroomer } from "@/lib/auth";
 import { Header } from "@/components/Header";
 import { SubmitButton } from "@/components/SubmitButton";
-import { Empty, JobSummary, SectionTitle, StatusChip, type JobRow } from "@/components/ui";
-import { respond, withdraw } from "@/app/actions/groomer";
 import { PushToggle } from "@/components/PushToggle";
-import { addDays, fmtDate, fmtWindow, planningWeek, todayISO } from "@/lib/format";
+import { Empty, JobSummary, SectionTitle, StatusChip, type JobRow } from "@/components/ui";
+import { checkIn, completeJob, respond, withdraw } from "@/app/actions/groomer";
+import { addDays, fmtDate, fmtPrice, fmtWindow, planningWeek, todayISO } from "@/lib/format";
+import { TZ } from "@/lib/config";
 
+type Job = JobRow & {
+  assigned_groomer_id: string | null;
+  arrived_at: string | null;
+  completed_at: string | null;
+  paid_at: string | null;
+  payout_amount: number | string | null;
+  paid_method: string | null;
+};
 type Resp = {
   request_id: string;
   kind: string;
   proposed_date: string | null;
   proposed_start: string | null;
   proposed_end: string | null;
-  message: string | null;
   status: string;
+  created_at: string;
 };
+
+const time = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
 
 export default async function GroomerHome() {
   const { supabase, profile } = await requireGroomer();
   const today = todayISO();
   const week = planningWeek();
-  const [{ data: open }, { data: mine }, { data: resps }, { count }, { data: pastRaw }] = await Promise.all([
-    supabase.from("requests").select("*").eq("status", "open").gte("preferred_date", addDays(today, -1)).order("preferred_date").order("window_start"),
-    supabase
-      .from("requests")
-      .select("*")
-      .eq("assigned_groomer_id", profile.id)
-      .eq("status", "confirmed")
-      .gte("confirmed_date", today)
-      .order("confirmed_date")
-      .order("confirmed_start"),
+  const [{ data: visible }, { data: resps }, { count }] = await Promise.all([
+    supabase.from("requests").select("*").order("preferred_date", { ascending: false }).limit(200),
     supabase.from("responses").select("*").eq("groomer_id", profile.id),
     supabase
       .from("availability")
@@ -38,27 +41,25 @@ export default async function GroomerHome() {
       .eq("groomer_id", profile.id)
       .gte("day", week)
       .lte("day", addDays(week, 6)),
-    supabase
-      .from("requests")
-      .select("*")
-      .eq("assigned_groomer_id", profile.id)
-      .in("status", ["confirmed", "completed", "cancelled"])
-      .lt("confirmed_date", today)
-      .order("confirmed_date", { ascending: false })
-      .limit(50),
   ]);
-  const { data: doneRecent } = await supabase
-    .from("requests")
-    .select("*")
-    .eq("assigned_groomer_id", profile.id)
-    .in("status", ["completed", "cancelled"])
-    .gte("confirmed_date", today)
-    .order("confirmed_date", { ascending: false });
-  const past = [...((doneRecent ?? []) as JobRow[]), ...((pastRaw ?? []) as JobRow[])];
-  const thisMonth = today.slice(0, 7);
-  const doneThisMonth = past.filter((j) => j.status !== "cancelled" && (j.confirmed_date ?? "").startsWith(thisMonth)).length;
+  const jobs = (visible ?? []) as Job[];
   const myResp = new Map(((resps ?? []) as Resp[]).map((r) => [r.request_id, r]));
-  const openJobs = (open ?? []) as JobRow[];
+  const mine = (j: Job) => j.assigned_groomer_id === profile.id;
+  const byDate = (a: Job, b: Job) =>
+    `${a.confirmed_date ?? a.preferred_date}${a.confirmed_start ?? a.window_start}`.localeCompare(
+      `${b.confirmed_date ?? b.preferred_date}${b.confirmed_start ?? b.window_start}`,
+    );
+
+  const upcoming = jobs.filter((j) => mine(j) && j.status === "confirmed").sort(byDate);
+  const open = jobs.filter((j) => j.status === "open" && j.preferred_date >= addDays(today, -1)).sort(byDate);
+  // Jobs I answered that went to someone else or were cancelled (recent ones only).
+  const notChosen = jobs
+    .filter((j) => !mine(j) && j.status !== "open" && myResp.has(j.id) && j.preferred_date >= addDays(today, -14))
+    .sort(byDate);
+  const past = jobs.filter((j) => mine(j) && (j.status === "completed" || j.status === "cancelled"));
+  const thisMonth = today.slice(0, 7);
+  const doneThisMonth = past.filter((j) => j.status === "completed" && (j.confirmed_date ?? "").startsWith(thisMonth)).length;
+  const unpaid = past.filter((j) => j.status === "completed" && !j.paid_at);
 
   return (
     <>
@@ -76,31 +77,73 @@ export default async function GroomerHome() {
             </span>
           </Link>
         )}
+        {!profile.pay_handle && (
+          <Link href="/groomer/profile" className="card mt-3 flex items-center gap-3 py-3">
+            <span className="text-2xl">💵</span>
+            <span className="text-sm">
+              <b>Add how you get paid</b> (Zelle, Venmo…) so Bruno can pay you.
+            </span>
+          </Link>
+        )}
 
-        <SectionTitle count={(mine ?? []).length}>Your confirmed jobs</SectionTitle>
-        {(mine ?? []).length ? (
+        <SectionTitle count={upcoming.length}>Your confirmed jobs</SectionTitle>
+        {upcoming.length ? (
           <div className="space-y-3">
-            {(mine as JobRow[]).map((j) => (
-              <div key={j.id} className="card ring-2 ring-emerald-300">
-                <JobSummary job={j} />
-                {j.notes && <p className="mt-3 rounded-2xl bg-sky p-3 text-sm">{j.notes}</p>}
-              </div>
-            ))}
+            {upcoming.map((j) => {
+              const date = j.confirmed_date ?? j.preferred_date;
+              const canStart = date <= today;
+              return (
+                <div key={j.id} className="card ring-2 ring-emerald-300">
+                  <JobSummary job={j} />
+                  {j.notes && <p className="mt-3 rounded-2xl bg-sky p-3 text-sm">{j.notes}</p>}
+
+                  {!j.arrived_at ? (
+                    canStart ? (
+                      <form action={checkIn} className="mt-4">
+                        <input type="hidden" name="request_id" value={j.id} />
+                        <SubmitButton className="btn-sun w-full py-3" pendingText="Checking in…">
+                          📍 I&apos;ve arrived
+                        </SubmitButton>
+                      </form>
+                    ) : (
+                      <p className="mt-3 text-sm text-navy/50">You can check in on {fmtDate(date)} when you arrive.</p>
+                    )
+                  ) : (
+                    <div className="mt-4 space-y-3">
+                      <div className="rounded-2xl bg-sun/25 p-3 text-sm">
+                        <div className="font-bold">📍 Checked in at {time(j.arrived_at)}</div>
+                        <div className="mt-1">📸 Take a <b>BEFORE</b> photo of the dog now, and an <b>AFTER</b> photo when you finish.</div>
+                      </div>
+                      <form action={completeJob} className="space-y-3 rounded-2xl bg-sky/70 p-3">
+                        <input type="hidden" name="request_id" value={j.id} />
+                        <label className="flex items-center gap-3 font-bold">
+                          <input type="checkbox" name="photos" className="h-5 w-5 accent-brand" />
+                          I took before & after photos
+                        </label>
+                        <input className="field" name="note" placeholder="Note for Bruno (optional), e.g. matted coat, extra time" />
+                        <SubmitButton className="btn-navy w-full py-3" pendingText="Saving…" confirm="Mark this job as complete?">
+                          ✅ Mark job complete
+                        </SubmitButton>
+                      </form>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <Empty>No confirmed jobs yet.</Empty>
         )}
 
-        <SectionTitle count={openJobs.length}>Open jobs</SectionTitle>
-        {openJobs.length === 0 && <Empty>No open jobs right now. We&apos;ll email you when Bruno posts one.</Empty>}
+        <SectionTitle count={open.length}>Open jobs</SectionTitle>
+        {open.length === 0 && <Empty>No open jobs right now. We&apos;ll alert you when Bruno posts one.</Empty>}
         <div className="space-y-3">
-          {openJobs.map((j) => {
+          {open.map((j) => {
             const r = myResp.get(j.id);
             return (
               <div key={j.id} className="card">
                 <JobSummary job={j} />
                 {j.notes && <p className="mt-3 rounded-2xl bg-sky p-3 text-sm">{j.notes}</p>}
-
                 {r ? (
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-emerald-50 p-3">
                     <div className="text-sm font-semibold">
@@ -142,6 +185,25 @@ export default async function GroomerHome() {
             );
           })}
         </div>
+
+        {notChosen.length > 0 && (
+          <>
+            <SectionTitle>Jobs you answered</SectionTitle>
+            <div className="space-y-2">
+              {notChosen.map((j) => (
+                <div key={j.id} className="card flex items-center justify-between gap-3 py-3 opacity-80">
+                  <div className="text-sm">
+                    <span className="font-bold">{j.service}</span> · {fmtDate(j.preferred_date)}
+                  </div>
+                  <span className="chip bg-navy/10 text-navy/70">
+                    {j.status === "cancelled" ? "Cancelled" : "Went to another groomer"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
         <SectionTitle count={past.length}>Past jobs</SectionTitle>
         {past.length === 0 ? (
           <Empty>Your finished jobs will show up here.</Empty>
@@ -150,16 +212,32 @@ export default async function GroomerHome() {
             <summary className="cursor-pointer list-none">
               <div className="card flex items-center justify-between py-3">
                 <span className="font-bold">
-                  {doneThisMonth} job{doneThisMonth === 1 ? "" : "s"} this month · {past.length} in total
+                  {doneThisMonth} done this month · {unpaid.length} waiting for payment
                 </span>
                 <span className="text-sm font-bold text-brand group-open:hidden">Show</span>
                 <span className="hidden text-sm font-bold text-brand group-open:inline">Hide</span>
               </div>
             </summary>
-            <div className="mt-3 space-y-3 opacity-90">
+            <div className="mt-3 space-y-3">
               {past.map((j) => (
                 <div key={j.id} className="card">
-                  <JobSummary job={j} extra={<div className="mt-2"><StatusChip status={j.status === "confirmed" ? "completed" : j.status} /></div>} />
+                  <JobSummary
+                    job={j}
+                    extra={
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <StatusChip status={j.status} />
+                        {j.status === "completed" &&
+                          (j.paid_at ? (
+                            <span className="chip bg-emerald-100 text-emerald-800">
+                              💵 Paid{j.payout_amount != null ? ` ${fmtPrice(j.payout_amount)}` : ""}
+                              {j.paid_method ? ` · ${j.paid_method}` : ""} · {fmtDate(j.paid_at.slice(0, 10))}
+                            </span>
+                          ) : (
+                            <span className="chip bg-sun/25 text-navy">Payment pending</span>
+                          ))}
+                      </div>
+                    }
+                  />
                 </div>
               ))}
             </div>

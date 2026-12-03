@@ -36,6 +36,13 @@ export async function signUp(_: FormState, formData: FormData): Promise<FormStat
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return { error: "Account created. Please log in." };
 
+  const pay_method = String(formData.get("pay_method") ?? "").trim();
+  const pay_handle = String(formData.get("pay_handle") ?? "").trim();
+  if (pay_method || pay_handle) {
+    const { data: me } = await supabase.auth.getUser();
+    if (me.user) await supabase.from("profiles").update({ pay_method: pay_method || null, pay_handle: pay_handle || null }).eq("id", me.user.id);
+  }
+
   await pushToAdmins(supabase, { title: "New groomer sign-up", body: `${full_name} wants to join. Tap to approve.`, url: "/admin/team" });
 
   await sendEmail({
@@ -48,6 +55,7 @@ export async function signUp(_: FormState, formData: FormData): Promise<FormStat
         ["Name", full_name],
         ["Email", email],
         ["Phone", phone],
+        ["Gets paid by", [String(formData.get("pay_method") ?? ""), String(formData.get("pay_handle") ?? "")].filter(Boolean).join(": ")],
       ],
       cta: { text: "Review team", path: "/admin/team" },
     }),

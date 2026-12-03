@@ -182,22 +182,6 @@ async function finalize(
     });
   }
   const otherEmails = (people ?? []).filter((p) => p.id !== groomerId).map((p) => p.email);
-  await pushToUsers(
-    supabase,
-    (people ?? []).filter((p) => p.id !== groomerId).map((p) => p.id),
-    { title: "Job filled", body: `${jobName(j)} on ${fmtDate(j.preferred_date)} went to another groomer. Thanks for answering!`, url: "/groomer" },
-  );
-  if (otherEmails.length) {
-    await sendEmail({
-      bcc: otherEmails,
-      subject: `Job filled: ${jobName(j)} on ${fmtDate(j.preferred_date)}`,
-      html: emailHtml({
-        title: "This job has been filled",
-        intro: "Thanks for answering! Bruno gave this one to another groomer. More jobs are coming.",
-        rows: jobRows(j).slice(0, 2),
-      }),
-    });
-  }
   revalidatePath(`/admin/jobs/${id}`);
   revalidatePath("/admin");
 }
@@ -243,17 +227,15 @@ export async function setJobStatus(f: FormData) {
   };
   await logEvent(supabase, id, status, label[status]);
 
-  // Tell the groomers involved when a job is cancelled.
-  if (status === "cancelled" && before && (before.status === "open" || before.status === "confirmed")) {
-    const job = before as Job & { assigned_groomer_id: string | null; confirmed_date: string | null };
-    const { data: resp } = await supabase.from("responses").select("groomer_id").eq("request_id", id);
-    const ids = [...new Set([...(resp ?? []).map((r) => r.groomer_id), ...(job.assigned_groomer_id ? [job.assigned_groomer_id] : [])])];
-    if (ids.length) {
-      const { data: people } = await supabase.from("profiles").select("id,email").in("id", ids);
-      const when = fmtDate(job.confirmed_date ?? job.preferred_date);
-      await pushToUsers(supabase, ids, { title: "Job cancelled", body: `${jobName(job)} on ${when} was cancelled.`, url: "/groomer" });
+  // Tell the assigned groomer (only) when a confirmed job is cancelled. Others see it in the app.
+  if (status === "cancelled" && before?.status === "confirmed" && before.assigned_groomer_id) {
+    const job = before as Job & { confirmed_date: string | null };
+    const { data: g } = await supabase.from("profiles").select("id,email").eq("id", before.assigned_groomer_id).single();
+    const when = fmtDate(job.confirmed_date ?? job.preferred_date);
+    await pushToUsers(supabase, [before.assigned_groomer_id], { title: "Job cancelled", body: `${jobName(job)} on ${when} was cancelled.`, url: "/groomer" });
+    if (g) {
       await sendEmail({
-        bcc: (people ?? []).map((p) => p.email),
+        to: g.email,
         subject: `Cancelled: ${jobName(job)} on ${when}`,
         html: emailHtml({ title: "This job was cancelled", intro: "No need to go. Thanks for being ready!", rows: jobRows(job).slice(0, 3) }),
       });
@@ -414,4 +396,46 @@ export async function sendAvailabilityReminder() {
     }),
   });
   revalidatePath("/admin/schedule");
+}
+
+export async function markReviewed(f: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = s(f, "id");
+  const undo = s(f, "undo") === "1";
+  await supabase.from("requests").update({ reviewed_at: undo ? null : new Date().toISOString() }).eq("id", id);
+  await logEvent(supabase, id, "reviewed", undo ? "Review undone" : "Bruno reviewed the job");
+  revalidatePath(`/admin/jobs/${id}`);
+  revalidatePath("/admin");
+}
+
+/** Mark one or more completed jobs as paid (manual record — no money moves). */
+export async function markPaid(f: FormData) {
+  const { supabase } = await requireAdmin();
+  const ids = f.getAll("id").map(String).filter(Boolean);
+  const method = s(f, "method") || null;
+  const note = s(f, "note") || null;
+  const amountRaw = s(f, "amount");
+  if (!ids.length) return;
+  for (const id of ids) {
+    const { data: job } = await supabase.from("requests").select("price,payout_amount").eq("id", id).single();
+    const amount =
+      ids.length === 1 && amountRaw !== "" ? Number(amountRaw) : job?.payout_amount ?? (job?.price == null ? null : Number(job.price));
+    await supabase
+      .from("requests")
+      .update({ paid_at: new Date().toISOString(), paid_method: method, paid_note: note, payout_amount: amount })
+      .eq("id", id);
+    await logEvent(supabase, id, "paid", `Marked as paid${amount != null ? ` ${fmtPrice(amount)}` : ""}${method ? ` via ${method}` : ""}${note ? ` — ${note}` : ""}`);
+  }
+  revalidatePath("/admin/payouts");
+  revalidatePath("/admin");
+  ids.forEach((id) => revalidatePath(`/admin/jobs/${id}`));
+}
+
+export async function unmarkPaid(f: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = s(f, "id");
+  await supabase.from("requests").update({ paid_at: null, paid_method: null, paid_note: null }).eq("id", id);
+  await logEvent(supabase, id, "unpaid", "Payment record removed");
+  revalidatePath("/admin/payouts");
+  revalidatePath(`/admin/jobs/${id}`);
 }

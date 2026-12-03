@@ -11,6 +11,7 @@ export function Header({ profile }: { profile?: Profile | null }) {
         ["/admin", "Jobs"],
         ["/admin/schedule", "Availability"],
         ["/admin/history", "History"],
+        ["/admin/payouts", "Payouts"],
         ["/admin/team", "Team"],
         ["/admin/feedback", "Feedback"],
       ]
@@ -18,6 +19,7 @@ export function Header({ profile }: { profile?: Profile | null }) {
       ? [
           ["/groomer", "Jobs"],
           ["/groomer/availability", "My availability"],
+          ["/groomer/profile", "Profile"],
         ]
       : [];
   return (

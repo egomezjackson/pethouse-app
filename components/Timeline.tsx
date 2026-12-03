@@ -14,6 +14,10 @@ const ICON: Record<string, string> = {
   completed: "🏁",
   open: "↺",
   new: "↺",
+  arrived: "📍",
+  reviewed: "👍",
+  paid: "💵",
+  unpaid: "↩️",
 };
 
 export function Timeline({ events }: { events: JobEvent[] }) {

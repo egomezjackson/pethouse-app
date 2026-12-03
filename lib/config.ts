@@ -33,3 +33,5 @@ export const SIZES = ["Small (under 25 lb)", "Medium (25â€“50 lb)", "Large (50â€
 export const VAPID_PUBLIC_KEY =
   process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ||
   "BGMatwpHrGJRbY-gYSy-kZiZ_nh1T-jdqCX_q7QRETp_NtD8TQ6utMIG8DtlrPYihH1gKY4bzlOIiiEvDWD5AWY";
+
+export const PAY_METHODS = ["Zelle", "Venmo", "Cash App", "PayPal", "Cash", "Other"];
