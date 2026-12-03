@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { FeedbackButton } from "@/components/FeedbackButton";
+import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "Pet House · Team",
@@ -10,7 +12,11 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: "#0088ff", width: "device-width", initialScale: 1 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
   return (
     <html lang="en">
       <head>
@@ -21,7 +27,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-dvh font-sans antialiased">{children}</body>
+      <body className="min-h-dvh pb-20 font-sans antialiased">
+        {children}
+        <FeedbackButton signedIn={!!user} />
+      </body>
     </html>
   );
 }

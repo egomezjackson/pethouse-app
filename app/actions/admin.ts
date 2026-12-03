@@ -8,6 +8,7 @@ import { fmtDateLong, fmtWindow, planningWeek, fmtDate, addDays, jobName, fmtPri
 import { SUPABASE_KEY, SUPABASE_URL } from "@/lib/config";
 import type { FormState } from "@/app/actions/auth";
 import { pushToUsers } from "@/lib/push";
+import { logEvent } from "@/lib/events";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -81,6 +82,8 @@ export async function createJob(_: FormState, f: FormData): Promise<FormState> {
     p_price: s(f, "price") === "" ? null : Number(s(f, "price")),
   });
   if (error) return { error: error.message };
+  const priceIn = s(f, "price");
+  await logEvent(supabase, id as string, "created", `Job created${priceIn ? ` · ${fmtPrice(priceIn)}` : ""}`);
 
   if (f.get("send_now") === "on") {
     const { data: groomers } = await supabase
@@ -94,7 +97,10 @@ export async function createJob(_: FormState, f: FormData): Promise<FormState> {
       .eq("id", id)
       .select()
       .single();
-    if (job) await notifyGroomers(supabase, job as Job, groomers ?? [], false);
+    if (job) {
+      await notifyGroomers(supabase, job as Job, groomers ?? [], false);
+      await logEvent(supabase, id as string, "sent", `Sent to ${(groomers ?? []).length} groomer${(groomers ?? []).length === 1 ? "" : "s"}`);
+    }
   }
   revalidatePath("/admin");
   redirect(`/admin/jobs/${id}`);
@@ -116,6 +122,8 @@ export async function sendJob(f: FormData) {
     .single();
   if (error) throw new Error(error.message);
   await notifyGroomers(supabase, job as Job, groomers ?? [], before?.status === "open");
+  const n = (groomers ?? []).length;
+  await logEvent(supabase, id, "sent", `${before?.status === "open" ? "Sent again" : "Sent"} to ${n} groomer${n === 1 ? "" : "s"}`);
   revalidatePath(`/admin/jobs/${id}`);
   revalidatePath("/admin");
 }
@@ -154,6 +162,7 @@ async function finalize(
   const ids = [groomerId, ...(others ?? []).map((o) => o.groomer_id)];
   const { data: people } = await supabase.from("profiles").select("id,email,full_name").in("id", ids);
   const chosen = people?.find((p) => p.id === groomerId);
+  await logEvent(supabase, id, "confirmed", `Confirmed with ${chosen?.full_name ?? "a groomer"} for ${fmtDate(date)}, ${fmtWindow(start, end)}`);
   const j = job as Job;
   if (chosen) {
     await pushToUsers(supabase, [groomerId], {
@@ -226,6 +235,13 @@ export async function setJobStatus(f: FormData) {
   }
   const { error } = await supabase.from("requests").update(patch).eq("id", id);
   if (error) throw new Error(error.message);
+  const label: Record<string, string> = {
+    cancelled: "Job cancelled",
+    completed: "Marked as done",
+    open: "Reopened (confirmation undone)",
+    new: "Moved back to not sent",
+  };
+  await logEvent(supabase, id, status, label[status]);
 
   // Tell the groomers involved when a job is cancelled.
   if (status === "cancelled" && before && (before.status === "open" || before.status === "confirmed")) {
@@ -259,7 +275,7 @@ export async function updateJob(_: FormState, f: FormData): Promise<FormState> {
   if (!date || !start || !end || end <= start) return { error: "The end of the time window must be after the start." };
   if (price !== null && (!Number.isFinite(price) || price < 0)) return { error: "Please enter a valid price." };
 
-  const { data: before } = await supabase.from("requests").select("status,assigned_groomer_id").eq("id", id).single();
+  const { data: before } = await supabase.from("requests").select("*").eq("id", id).single();
   if (!before) return { error: "Job not found." };
   const patch: Record<string, unknown> = {
     preferred_date: date,
@@ -277,6 +293,20 @@ export async function updateJob(_: FormState, f: FormData): Promise<FormState> {
   if (before.status === "confirmed") Object.assign(patch, { confirmed_date: date, confirmed_start: start, confirmed_end: end });
   const { data: job, error } = await supabase.from("requests").update(patch).eq("id", id).select().single();
   if (error) return { error: error.message };
+
+  const oldDate = before.status === "confirmed" ? before.confirmed_date : before.preferred_date;
+  const oldStart = String(before.status === "confirmed" ? before.confirmed_start : before.window_start).slice(0, 5);
+  const oldEnd = String(before.status === "confirmed" ? before.confirmed_end : before.window_end).slice(0, 5);
+  const changes: string[] = [];
+  if (oldDate !== date || oldStart !== start.slice(0, 5) || oldEnd !== end.slice(0, 5))
+    changes.push(`time ${fmtDate(oldDate)} ${fmtWindow(oldStart, oldEnd)} → ${fmtDate(date)} ${fmtWindow(start, end)}`);
+  const oldPrice = before.price == null ? null : Number(before.price);
+  if (oldPrice !== price) changes.push(`price ${fmtPrice(oldPrice) || "none"} → ${fmtPrice(price) || "none"}`);
+  if (before.service !== service) changes.push(`service → ${service}`);
+  for (const [k, lbl] of [["dog_name", "dog's name"], ["dog_breed", "breed"], ["dog_size", "size"], ["area", "area"], ["notes", "notes"]] as const) {
+    if ((before[k] ?? "") !== (patch[k] ?? "")) changes.push(lbl);
+  }
+  if (changes.length) await logEvent(supabase, id, "edited", `Edited: ${changes.join("; ")}`);
 
   const client = s(f, "client");
   if (client) await supabase.from("request_contacts").upsert({ request_id: id, owner_name: client });

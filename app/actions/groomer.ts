@@ -5,6 +5,7 @@ import { requireGroomer } from "@/lib/auth";
 import { emailHtml, sendEmail } from "@/lib/email";
 import { NOTIFY_EMAIL } from "@/lib/config";
 import { pushToAdmins } from "@/lib/push";
+import { logEvent } from "@/lib/events";
 import { addDays, fmtDate, fmtDateLong, fmtWindow, jobName } from "@/lib/format";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -31,6 +32,14 @@ export async function respond(f: FormData) {
   const { error } = await supabase.from("responses").upsert(row, { onConflict: "request_id,groomer_id" });
   if (error) throw new Error(error.message.includes("row-level") ? "This job is no longer open." : error.message);
 
+  await logEvent(
+    supabase,
+    request_id,
+    kind === "accept" ? "answered" : "proposed",
+    kind === "accept"
+      ? `${profile.full_name} said yes`
+      : `${profile.full_name} proposed ${fmtDate(row.proposed_date)}, ${fmtWindow(row.proposed_start, row.proposed_end)}${row.message ? ` — “${row.message}”` : ""}`,
+  );
   const { data: job } = await supabase.from("requests").select("*").eq("id", request_id).single();
   if (job) {
     const when =
@@ -64,6 +73,7 @@ export async function respond(f: FormData) {
 export async function withdraw(f: FormData) {
   const { supabase, profile } = await requireGroomer();
   await supabase.from("responses").delete().eq("request_id", s(f, "request_id")).eq("groomer_id", profile.id);
+  await logEvent(supabase, s(f, "request_id"), "withdrew", `${profile.full_name} withdrew their answer`);
   revalidatePath("/groomer");
 }
 

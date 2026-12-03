@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { Header } from "@/components/Header";
 import { SubmitButton } from "@/components/SubmitButton";
+import { Timeline, type JobEvent } from "@/components/Timeline";
 import { JobSummary, StatusChip, type JobRow } from "@/components/ui";
 import { assignDirect, confirmResponse, deleteJob, sendJob, setJobStatus } from "@/app/actions/admin";
 import { fmtDate, fmtDateLong, fmtWindow, jobName, smsLink, telLink } from "@/lib/format";
@@ -35,7 +36,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
     contact: { owner_name: string } | null;
   };
 
-  const [{ data: resps }, { data: groomers }, { data: avail }] = await Promise.all([
+  const [{ data: resps }, { data: groomers }, { data: avail }, { data: events }] = await Promise.all([
     supabase
       .from("responses")
       .select("*, groomer:profiles(full_name,phone,email)")
@@ -48,6 +49,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
       .eq("day", job.preferred_date)
       .lt("start_time", job.window_end)
       .gt("end_time", job.window_start),
+    supabase.from("job_events").select("id,created_at,kind,detail").eq("request_id", id).order("created_at"),
   ]);
   const responses = (resps ?? []) as Resp[];
   const team = groomers ?? [];
@@ -255,6 +257,10 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             </form>
           )}
         </div>
+        <section className="card mt-8">
+          <h2 className="mb-4 text-xl font-bold">History</h2>
+          <Timeline events={(events ?? []) as JobEvent[]} />
+        </section>
       </main>
     </>
   );

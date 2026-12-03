@@ -129,6 +129,7 @@ export default async function AdminHome() {
         {past.length > 0 && (
           <details className="mt-8">
             <summary className="cursor-pointer text-lg font-bold text-navy/70">Past & cancelled</summary>
+            <Link href="/admin/history" className="mt-2 inline-block text-sm font-bold text-brand">See full history →</Link>
             <div className="mt-3 grid gap-3 opacity-80 md:grid-cols-2">{past.map(card)}</div>
           </details>
         )}

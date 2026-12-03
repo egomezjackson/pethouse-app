@@ -11,7 +11,9 @@ A small web app for Bruno (Pet House) to send grooming jobs to his groomers, col
 4. Bruno taps **Confirm [name]**. The chosen groomer gets a confirmation email, the others get "job filled", and Bruno gets a one-tap **Text** button to message the groomer from his phone.
 5. **Edit job** changes the date, time, price or details (with an option to alert the groomers). **Cancel job** tells everyone who answered and the confirmed groomer.
 6. **Team** page: approve new sign-ups, pause groomers, reset passwords, copy the sign-up link.
-7. **Availability** page: everyone's times for the week, plus confirmed jobs.
+7. **History** page: every job by month with totals (jobs done, money, per groomer). Each job page has a timeline of everything that happened to it.
+8. **Feedback** page: problems and suggestions sent with the floating **Help & ideas** button (on every page, even the login page). Bruno also gets each one by email and phone alert.
+9. **Availability** page: everyone's times for the week, plus confirmed jobs.
 
 **Groomers**
 - Sign up at `/signup`. They can't see anything until Bruno approves them.
