@@ -216,6 +216,11 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
 
         {/* Status controls */}
         <div className="mt-6 flex flex-wrap gap-2">
+          {job.status !== "cancelled" && job.status !== "completed" && (
+            <Link href={`/admin/jobs/${job.id}/edit`} className="btn-navy btn-sm">
+              ✏️ Edit job
+            </Link>
+          )}
           {job.status === "confirmed" && (
             <>
               <form action={setJobStatus}>
@@ -236,7 +241,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             <form action={setJobStatus}>
               <input type="hidden" name="id" value={job.id} />
               <input type="hidden" name="status" value="cancelled" />
-              <SubmitButton className="btn-ghost btn-sm" confirm="Cancel this job?">
+              <SubmitButton className="btn-ghost btn-sm" confirm="Cancel this job? Groomers who answered (and the confirmed groomer) will be told.">
                 Cancel job
               </SubmitButton>
             </form>

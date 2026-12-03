@@ -218,6 +218,7 @@ export async function setJobStatus(f: FormData) {
   const id = s(f, "id");
   const status = s(f, "status");
   if (!["new", "open", "cancelled", "completed"].includes(status)) throw new Error("Bad status");
+  const { data: before } = await supabase.from("requests").select("*").eq("id", id).single();
   const patch: Record<string, unknown> = { status };
   if (status === "new" || status === "open") {
     Object.assign(patch, { assigned_groomer_id: null, confirmed_date: null, confirmed_start: null, confirmed_end: null, confirmed_at: null });
@@ -225,8 +226,89 @@ export async function setJobStatus(f: FormData) {
   }
   const { error } = await supabase.from("requests").update(patch).eq("id", id);
   if (error) throw new Error(error.message);
+
+  // Tell the groomers involved when a job is cancelled.
+  if (status === "cancelled" && before && (before.status === "open" || before.status === "confirmed")) {
+    const job = before as Job & { assigned_groomer_id: string | null; confirmed_date: string | null };
+    const { data: resp } = await supabase.from("responses").select("groomer_id").eq("request_id", id);
+    const ids = [...new Set([...(resp ?? []).map((r) => r.groomer_id), ...(job.assigned_groomer_id ? [job.assigned_groomer_id] : [])])];
+    if (ids.length) {
+      const { data: people } = await supabase.from("profiles").select("id,email").in("id", ids);
+      const when = fmtDate(job.confirmed_date ?? job.preferred_date);
+      await pushToUsers(supabase, ids, { title: "Job cancelled", body: `${jobName(job)} on ${when} was cancelled.`, url: "/groomer" });
+      await sendEmail({
+        bcc: (people ?? []).map((p) => p.email),
+        subject: `Cancelled: ${jobName(job)} on ${when}`,
+        html: emailHtml({ title: "This job was cancelled", intro: "No need to go. Thanks for being ready!", rows: jobRows(job).slice(0, 3) }),
+      });
+    }
+  }
   revalidatePath(`/admin/jobs/${id}`);
   revalidatePath("/admin");
+}
+
+export async function updateJob(_: FormState, f: FormData): Promise<FormState> {
+  const { supabase } = await requireAdmin();
+  const id = s(f, "id");
+  const date = s(f, "date");
+  const start = s(f, "start");
+  const end = s(f, "end");
+  const service = s(f, "service");
+  const price = s(f, "price") === "" ? null : Number(s(f, "price"));
+  if (!service) return { error: "Please choose a service." };
+  if (!date || !start || !end || end <= start) return { error: "The end of the time window must be after the start." };
+  if (price !== null && (!Number.isFinite(price) || price < 0)) return { error: "Please enter a valid price." };
+
+  const { data: before } = await supabase.from("requests").select("status,assigned_groomer_id").eq("id", id).single();
+  if (!before) return { error: "Job not found." };
+  const patch: Record<string, unknown> = {
+    preferred_date: date,
+    window_start: start,
+    window_end: end,
+    service,
+    price,
+    dog_name: s(f, "dog_name") || null,
+    dog_breed: s(f, "dog_breed") || null,
+    dog_size: s(f, "dog_size") || null,
+    area: s(f, "area") || null,
+    notes: s(f, "notes") || null,
+  };
+  // For a confirmed job, the times Bruno edits are the appointment itself.
+  if (before.status === "confirmed") Object.assign(patch, { confirmed_date: date, confirmed_start: start, confirmed_end: end });
+  const { data: job, error } = await supabase.from("requests").update(patch).eq("id", id).select().single();
+  if (error) return { error: error.message };
+
+  const client = s(f, "client");
+  if (client) await supabase.from("request_contacts").upsert({ request_id: id, owner_name: client });
+  else await supabase.from("request_contacts").delete().eq("request_id", id);
+
+  const canNotify = before.status === "open" || (before.status === "confirmed" && !!before.assigned_groomer_id);
+  if (f.get("notify") === "on" && canNotify) {
+    let q = supabase.from("profiles").select("id,email").eq("status", "approved").eq("role", "groomer");
+    q = before.status === "confirmed" ? q.eq("id", before.assigned_groomer_id!) : q;
+    const { data: people } = await q;
+    const j = job as Job;
+    const summary = [fmtPrice(j.price), j.service, `${fmtDate(date)} ${fmtWindow(start, end)}`].filter(Boolean).join(" · ");
+    await pushToUsers(
+      supabase,
+      (people ?? []).map((p) => p.id),
+      { title: `Job updated: ${jobName(j)}`, body: summary, url: "/groomer" },
+    );
+    await sendEmail({
+      bcc: (people ?? []).map((p) => p.email),
+      subject: `Updated: ${jobName(j)} on ${fmtDate(date)}`,
+      html: emailHtml({
+        title: "A job was updated",
+        intro: "Bruno changed some details. Here's the latest.",
+        rows: jobRows(j),
+        cta: { text: "See the job", path: "/groomer" },
+      }),
+    });
+  }
+  revalidatePath(`/admin/jobs/${id}`);
+  revalidatePath("/admin");
+  revalidatePath("/groomer");
+  redirect(`/admin/jobs/${id}`);
 }
 
 export async function deleteJob(f: FormData) {

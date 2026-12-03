@@ -1,0 +1,43 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireAdmin } from "@/lib/auth";
+import { Header } from "@/components/Header";
+import { JobForm } from "@/components/JobForm";
+import { todayISO } from "@/lib/format";
+
+export default async function EditJob({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const { supabase, profile } = await requireAdmin();
+  const { data: j } = await supabase.from("requests").select("*, contact:request_contacts(owner_name)").eq("id", id).maybeSingle();
+  if (!j) notFound();
+  const confirmed = j.status === "confirmed";
+  return (
+    <>
+      <Header profile={profile} />
+      <main className="mx-auto max-w-xl px-4 pb-16">
+        <Link href={`/admin/jobs/${id}`} className="mt-4 inline-block text-sm font-bold text-brand">
+          ← Back to job
+        </Link>
+        <h1 className="mb-4 mt-1 text-3xl font-bold">Edit job</h1>
+        <JobForm
+          today={todayISO()}
+          job={{
+            id,
+            status: j.status,
+            date: (confirmed ? j.confirmed_date : j.preferred_date) ?? j.preferred_date,
+            start: String((confirmed ? j.confirmed_start : j.window_start) ?? j.window_start).slice(0, 5),
+            end: String((confirmed ? j.confirmed_end : j.window_end) ?? j.window_end).slice(0, 5),
+            service: j.service,
+            price: j.price == null ? "" : String(Number(j.price)),
+            dog_name: j.dog_name ?? "",
+            dog_breed: j.dog_breed ?? "",
+            dog_size: j.dog_size ?? "",
+            area: j.area ?? "",
+            notes: j.notes ?? "",
+            client: j.contact?.owner_name ?? "",
+          }}
+        />
+      </main>
+    </>
+  );
+}
