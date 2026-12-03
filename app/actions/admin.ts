@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { emailHtml, sendEmail } from "@/lib/email";
-import { fmtDateLong, fmtWindow, planningWeek, fmtDate, addDays, jobName } from "@/lib/format";
+import { fmtDateLong, fmtWindow, planningWeek, fmtDate, addDays, jobName, fmtPrice } from "@/lib/format";
 import { SUPABASE_KEY, SUPABASE_URL } from "@/lib/config";
 import type { FormState } from "@/app/actions/auth";
 import { pushToUsers } from "@/lib/push";
@@ -24,12 +24,14 @@ type Job = {
   window_end: string;
   notes: string | null;
   status: string;
+  price: number | string | null;
 };
 
 function jobRows(job: Job): [string, string | null][] {
   return [
     ["When", `${fmtDateLong(job.preferred_date)}, ${fmtWindow(job.window_start, job.window_end)}`],
     ["Service", job.service],
+    ["Price", fmtPrice(job.price)],
     ["Dog", [job.dog_name, job.dog_breed, job.dog_size].filter(Boolean).join(" · ")],
     ["Area", job.area],
     ["Notes", job.notes],
@@ -47,13 +49,13 @@ async function notifyGroomers(
     groomers.map((g) => g.id),
     {
       title: `${resend ? "Reminder: " : ""}New job ${fmtDate(job.preferred_date)} 🐾`,
-      body: `${job.service} · ${fmtWindow(job.window_start, job.window_end)}${job.area ? ` · ${job.area}` : ""}. Tap to take it.`,
+      body: `${[fmtPrice(job.price), job.service, fmtWindow(job.window_start, job.window_end), job.area].filter(Boolean).join(" · ")}. Tap to take it.`,
       url: "/groomer",
     },
   );
   await sendEmail({
     bcc: groomers.map((g) => g.email),
-    subject: `${resend ? "Reminder: " : ""}New grooming job ${fmtDate(job.preferred_date)}, ${fmtWindow(job.window_start, job.window_end)}`,
+    subject: `${resend ? "Reminder: " : ""}New grooming job ${fmtDate(job.preferred_date)}, ${fmtWindow(job.window_start, job.window_end)}${job.price != null ? ` · ${fmtPrice(job.price)}` : ""}`,
     html: emailHtml({
       title: "New grooming job available 🐾",
       intro: "Can you take it? Accept it or propose a time that works for you.",
@@ -76,6 +78,7 @@ export async function createJob(_: FormState, f: FormData): Promise<FormState> {
     p_start: s(f, "start"),
     p_end: s(f, "end"),
     p_notes: s(f, "notes"),
+    p_price: s(f, "price") === "" ? null : Number(s(f, "price")),
   });
   if (error) return { error: error.message };
 
@@ -155,7 +158,7 @@ async function finalize(
   if (chosen) {
     await pushToUsers(supabase, [groomerId], {
       title: "✅ You're confirmed!",
-      body: `${[j.service, j.dog_name].filter(Boolean).join(" · ")} · ${fmtDate(date)}, ${fmtWindow(start, end)}`,
+      body: `${[fmtPrice(j.price), j.service, j.dog_name].filter(Boolean).join(" · ")} · ${fmtDate(date)}, ${fmtWindow(start, end)}`,
       url: "/groomer",
     });
     await sendEmail({

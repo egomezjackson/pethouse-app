@@ -69,3 +69,11 @@ export function telLink(phone: string | null | undefined) {
 export function jobName(job: { dog_name: string | null; service: string }) {
   return job.dog_name?.trim() || job.service;
 }
+
+/** "$65" or "$62.50"; empty when no price was entered. */
+export function fmtPrice(p: number | string | null | undefined) {
+  if (p === null || p === undefined || p === "") return "";
+  const n = Number(p);
+  if (!Number.isFinite(n)) return "";
+  return n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: n % 1 ? 2 : 0 });
+}

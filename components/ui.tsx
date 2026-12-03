@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { fmtDate, fmtWindow } from "@/lib/format";
+import { fmtDate, fmtPrice, fmtWindow } from "@/lib/format";
 
 export const STATUS: Record<string, { label: string; cls: string }> = {
   new: { label: "Not sent yet", cls: "bg-sun/25 text-navy" },
@@ -41,6 +41,7 @@ export type JobRow = {
   confirmed_date: string | null;
   confirmed_start: string | null;
   confirmed_end: string | null;
+  price?: number | string | null;
 };
 
 export function JobSummary({ job, extra }: { job: JobRow; extra?: React.ReactNode }) {
@@ -51,7 +52,14 @@ export function JobSummary({ job, extra }: { job: JobRow; extra?: React.ReactNod
     <div className="flex gap-4">
       <DateBadge iso={date} />
       <div className="min-w-0 flex-1">
-        <div className="font-display text-lg font-bold leading-tight">{job.service}</div>
+        <div className="flex items-start justify-between gap-2">
+          <div className="font-display text-lg font-bold leading-tight">{job.service}</div>
+          {fmtPrice(job.price) && (
+            <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-0.5 font-display text-lg font-bold text-emerald-800">
+              {fmtPrice(job.price)}
+            </span>
+          )}
+        </div>
         <div className="text-sm font-semibold text-navy/80">
           {fmtDate(date)} · {fmtWindow(start, end)}
         </div>

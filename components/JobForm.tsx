@@ -38,6 +38,14 @@ export function JobForm({ today }: { today: string }) {
             ))}
           </select>
         </div>
+        <div>
+          <label className="label" htmlFor="price">Price</label>
+          <div className="relative">
+            <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 font-bold text-navy/60">$</span>
+            <input className="field pl-8" id="price" name="price" type="number" inputMode="decimal" min={0} step="0.01" placeholder="65" />
+          </div>
+          <p className="mt-1 text-xs text-navy/60">Shown to groomers in the alert and on the job.</p>
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="label" htmlFor="dog_name">Dog&apos;s name <span className="font-normal text-navy/50">(optional)</span></label>
