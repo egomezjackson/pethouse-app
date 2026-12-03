@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireGroomer } from "@/lib/auth";
 import { Header } from "@/components/Header";
 import { SubmitButton } from "@/components/SubmitButton";
-import { Empty, JobSummary, SectionTitle, type JobRow } from "@/components/ui";
+import { Empty, JobSummary, SectionTitle, StatusChip, type JobRow } from "@/components/ui";
 import { respond, withdraw } from "@/app/actions/groomer";
 import { PushToggle } from "@/components/PushToggle";
 import { addDays, fmtDate, fmtWindow, planningWeek, todayISO } from "@/lib/format";
@@ -21,7 +21,7 @@ export default async function GroomerHome() {
   const { supabase, profile } = await requireGroomer();
   const today = todayISO();
   const week = planningWeek();
-  const [{ data: open }, { data: mine }, { data: resps }, { count }] = await Promise.all([
+  const [{ data: open }, { data: mine }, { data: resps }, { count }, { data: pastRaw }] = await Promise.all([
     supabase.from("requests").select("*").eq("status", "open").gte("preferred_date", addDays(today, -1)).order("preferred_date").order("window_start"),
     supabase
       .from("requests")
@@ -38,7 +38,25 @@ export default async function GroomerHome() {
       .eq("groomer_id", profile.id)
       .gte("day", week)
       .lte("day", addDays(week, 6)),
+    supabase
+      .from("requests")
+      .select("*")
+      .eq("assigned_groomer_id", profile.id)
+      .in("status", ["confirmed", "completed", "cancelled"])
+      .lt("confirmed_date", today)
+      .order("confirmed_date", { ascending: false })
+      .limit(50),
   ]);
+  const { data: doneRecent } = await supabase
+    .from("requests")
+    .select("*")
+    .eq("assigned_groomer_id", profile.id)
+    .in("status", ["completed", "cancelled"])
+    .gte("confirmed_date", today)
+    .order("confirmed_date", { ascending: false });
+  const past = [...((doneRecent ?? []) as JobRow[]), ...((pastRaw ?? []) as JobRow[])];
+  const thisMonth = today.slice(0, 7);
+  const doneThisMonth = past.filter((j) => j.status !== "cancelled" && (j.confirmed_date ?? "").startsWith(thisMonth)).length;
   const myResp = new Map(((resps ?? []) as Resp[]).map((r) => [r.request_id, r]));
   const openJobs = (open ?? []) as JobRow[];
 
@@ -124,6 +142,29 @@ export default async function GroomerHome() {
             );
           })}
         </div>
+        <SectionTitle count={past.length}>Past jobs</SectionTitle>
+        {past.length === 0 ? (
+          <Empty>Your finished jobs will show up here.</Empty>
+        ) : (
+          <details className="group">
+            <summary className="cursor-pointer list-none">
+              <div className="card flex items-center justify-between py-3">
+                <span className="font-bold">
+                  {doneThisMonth} job{doneThisMonth === 1 ? "" : "s"} this month · {past.length} in total
+                </span>
+                <span className="text-sm font-bold text-brand group-open:hidden">Show</span>
+                <span className="hidden text-sm font-bold text-brand group-open:inline">Hide</span>
+              </div>
+            </summary>
+            <div className="mt-3 space-y-3 opacity-90">
+              {past.map((j) => (
+                <div key={j.id} className="card">
+                  <JobSummary job={j} extra={<div className="mt-2"><StatusChip status={j.status === "confirmed" ? "completed" : j.status} /></div>} />
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
       </main>
     </>
   );
