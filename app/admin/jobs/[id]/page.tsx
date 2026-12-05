@@ -30,14 +30,14 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const { supabase, profile } = await requireAdmin();
   const { data } = await supabase
     .from("requests")
-    .select("*, contact:request_contacts(owner_name)")
+    .select("*, contact:request_contacts(owner_name,address)")
     .eq("id", id)
     .maybeSingle();
   if (!data) notFound();
   const job = data as JobRow & {
     assigned_groomer_id: string | null;
     sent_at: string | null;
-    contact: { owner_name: string } | null;
+    contact: { owner_name: string; address: string | null } | null;
     arrived_at: string | null;
     completed_at: string | null;
     completion_note: string | null;
@@ -92,6 +92,13 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             {job.contact?.owner_name && <span className="chip bg-navy/5 text-navy/70">Client: {job.contact.owner_name}</span>}
             {job.sent_at && <span className="text-xs text-navy/50">Last sent {new Date(job.sent_at).toLocaleString("en-US")}</span>}
           </div>
+          {job.contact?.address && (
+            <p className="mt-3 text-sm">
+              🔒 <a className="font-semibold underline" target="_blank" rel="noreferrer"
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(job.contact.address)}`}>{job.contact.address}</a>
+              <span className="text-navy/50"> · only the confirmed groomer sees this</span>
+            </p>
+          )}
           {job.notes && <p className="mt-3 rounded-2xl bg-sky p-3 text-sm">{job.notes}</p>}
           {job.status === "confirmed" && (
             <p className="mt-3 text-sm text-navy/70">

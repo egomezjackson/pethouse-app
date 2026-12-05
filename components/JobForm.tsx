@@ -16,6 +16,7 @@ export type JobDefaults = {
   dog_breed: string;
   dog_size: string;
   area: string;
+  address: string;
   notes: string;
   client: string;
 };
@@ -91,6 +92,12 @@ export function JobForm({ today, job }: { today: string; job?: JobDefaults }) {
         <div>
           <label className="label" htmlFor="area">Area / neighborhood</label>
           <input className="field" id="area" name="area" placeholder="e.g. Upper West Side, or ZIP" defaultValue={job?.area ?? ""} />
+          <p className="mt-1 text-xs text-navy/60">All groomers see this, so they know roughly where it is.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="address">Full address <span className="font-normal text-navy/50">(optional)</span></label>
+          <input className="field" id="address" name="address" autoComplete="off" placeholder="123 W 87th St, Apt 4B, New York, NY" defaultValue={job?.address ?? ""} />
+          <p className="mt-1 text-xs text-navy/60">🔒 Hidden from groomers. Only the groomer you confirm sees it.</p>
         </div>
         <div>
           <label className="label" htmlFor="notes">Notes for groomers</label>

@@ -51,6 +51,11 @@ export default async function GroomerHome() {
     );
 
   const upcoming = jobs.filter((j) => mine(j) && j.status === "confirmed").sort(byDate);
+  const addresses = new Map<string, string | null>(
+    await Promise.all(
+      upcoming.map(async (j) => [j.id, (await supabase.rpc("job_address", { p_request: j.id })).data as string | null] as const),
+    ),
+  );
   const open = jobs.filter((j) => j.status === "open" && j.preferred_date >= addDays(today, -1)).sort(byDate);
   // Jobs I answered that went to someone else or were cancelled (recent ones only).
   const notChosen = jobs
@@ -95,6 +100,17 @@ export default async function GroomerHome() {
               return (
                 <div key={j.id} className="card ring-2 ring-emerald-300">
                   <JobSummary job={j} />
+                  {addresses.get(j.id) && (
+                    <a
+                      className="mt-3 flex items-center gap-2 rounded-2xl bg-sky p-3 text-sm font-semibold"
+                      target="_blank"
+                      rel="noreferrer"
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addresses.get(j.id)!)}`}
+                    >
+                      📍 <span className="underline">{addresses.get(j.id)}</span>
+                      <span className="ml-auto text-xs text-brand">Open in Maps</span>
+                    </a>
+                  )}
                   {j.notes && <p className="mt-3 rounded-2xl bg-sky p-3 text-sm">{j.notes}</p>}
 
                   {!j.arrived_at ? (

@@ -8,7 +8,7 @@ import { todayISO } from "@/lib/format";
 export default async function EditJob({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { supabase, profile } = await requireAdmin();
-  const { data: j } = await supabase.from("requests").select("*, contact:request_contacts(owner_name)").eq("id", id).maybeSingle();
+  const { data: j } = await supabase.from("requests").select("*, contact:request_contacts(owner_name,address)").eq("id", id).maybeSingle();
   if (!j) notFound();
   const confirmed = j.status === "confirmed";
   return (
@@ -33,6 +33,7 @@ export default async function EditJob({ params }: { params: Promise<{ id: string
             dog_breed: j.dog_breed ?? "",
             dog_size: j.dog_size ?? "",
             area: j.area ?? "",
+            address: j.contact?.address ?? "",
             notes: j.notes ?? "",
             client: j.contact?.owner_name ?? "",
           }}

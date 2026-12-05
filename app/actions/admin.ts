@@ -80,6 +80,7 @@ export async function createJob(_: FormState, f: FormData): Promise<FormState> {
     p_end: s(f, "end"),
     p_notes: s(f, "notes"),
     p_price: s(f, "price") === "" ? null : Number(s(f, "price")),
+    p_address: s(f, "address"),
   });
   if (error) return { error: error.message };
   const priceIn = s(f, "price");
@@ -162,6 +163,7 @@ async function finalize(
   const ids = [groomerId, ...(others ?? []).map((o) => o.groomer_id)];
   const { data: people } = await supabase.from("profiles").select("id,email,full_name").in("id", ids);
   const chosen = people?.find((p) => p.id === groomerId);
+  const { data: contact } = await supabase.from("request_contacts").select("address").eq("request_id", id).maybeSingle();
   await logEvent(supabase, id, "confirmed", `Confirmed with ${chosen?.full_name ?? "a groomer"} for ${fmtDate(date)}, ${fmtWindow(start, end)}`);
   const j = job as Job;
   if (chosen) {
@@ -176,7 +178,11 @@ async function finalize(
       html: emailHtml({
         title: `You're confirmed, ${chosen.full_name.split(" ")[0]}!`,
         intro: "Bruno confirmed this job for you. Details below.",
-        rows: [["Confirmed time", `${fmtDateLong(date)}, ${fmtWindow(start, end)}`], ...jobRows(j).slice(1)],
+        rows: [
+          ["Confirmed time", `${fmtDateLong(date)}, ${fmtWindow(start, end)}`],
+          ["Address", contact?.address],
+          ...jobRows(j).slice(1),
+        ],
         cta: { text: "See my jobs", path: "/groomer" },
       }),
     });
@@ -291,8 +297,13 @@ export async function updateJob(_: FormState, f: FormData): Promise<FormState> {
   if (changes.length) await logEvent(supabase, id, "edited", `Edited: ${changes.join("; ")}`);
 
   const client = s(f, "client");
-  if (client) await supabase.from("request_contacts").upsert({ request_id: id, owner_name: client });
+  const address = s(f, "address");
+  const { data: oldContact } = await supabase.from("request_contacts").select("address").eq("request_id", id).maybeSingle();
+  if (client || address) await supabase.from("request_contacts").upsert({ request_id: id, owner_name: client, address: address || null });
   else await supabase.from("request_contacts").delete().eq("request_id", id);
+  if ((oldContact?.address ?? "") !== address) {
+    await logEvent(supabase, id, "edited", address ? "Address updated" : "Address removed");
+  }
 
   const canNotify = before.status === "open" || (before.status === "confirmed" && !!before.assigned_groomer_id);
   if (f.get("notify") === "on" && canNotify) {
@@ -312,7 +323,7 @@ export async function updateJob(_: FormState, f: FormData): Promise<FormState> {
       html: emailHtml({
         title: "A job was updated",
         intro: "Bruno changed some details. Here's the latest.",
-        rows: jobRows(j),
+        rows: before.status === "confirmed" && address ? [...jobRows(j), ["Address", address]] : jobRows(j),
         cta: { text: "See the job", path: "/groomer" },
       }),
     });
