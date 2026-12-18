@@ -8,7 +8,7 @@ import { todayISO } from "@/lib/format";
 export default async function EditJob({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { supabase, profile } = await requireAdmin();
-  const { data: j } = await supabase.from("requests").select("*, contact:request_contacts(owner_name,address)").eq("id", id).maybeSingle();
+  const { data: j } = await supabase.from("requests").select("*, contact:request_contacts(owner_name,owner_phone,address,unit,city,state,zip)").eq("id", id).maybeSingle();
   if (!j) notFound();
   const confirmed = j.status === "confirmed";
   return (
@@ -28,12 +28,17 @@ export default async function EditJob({ params }: { params: Promise<{ id: string
             start: String((confirmed ? j.confirmed_start : j.window_start) ?? j.window_start).slice(0, 5),
             end: String((confirmed ? j.confirmed_end : j.window_end) ?? j.window_end).slice(0, 5),
             service: j.service,
-            price: j.price == null ? "" : String(Number(j.price)),
+            price: j.price == null ? "" : Number(j.price).toFixed(2),
             dog_name: j.dog_name ?? "",
             dog_breed: j.dog_breed ?? "",
             dog_size: j.dog_size ?? "",
             area: j.area ?? "",
             address: j.contact?.address ?? "",
+            unit: j.contact?.unit ?? "",
+            city: j.contact?.city ?? "",
+            state: j.contact?.state ?? "",
+            zip: j.contact?.zip ?? "",
+            client_phone: j.contact?.owner_phone ?? "",
             notes: j.notes ?? "",
             client: j.contact?.owner_name ?? "",
           }}

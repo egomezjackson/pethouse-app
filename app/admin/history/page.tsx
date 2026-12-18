@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { Header } from "@/components/Header";
 import { Empty, StatusChip } from "@/components/ui";
-import { fmtDate, fmtPrice, fmtWindow, todayISO } from "@/lib/format";
+import { fmtDate, fmtPrice, fmtWindow, sumMoney, todayISO } from "@/lib/format";
 
 type Row = {
   id: string;
@@ -49,12 +49,12 @@ export default async function History({ searchParams }: { searchParams: Promise<
   const done = jobs.filter((j) => j.status === "completed");
   const confirmed = jobs.filter((j) => j.status === "confirmed");
   const cancelled = jobs.filter((j) => j.status === "cancelled");
-  const sum = (rows: Row[]) => rows.reduce((t, j) => t + (j.price == null ? 0 : Number(j.price)), 0);
+  const sum = (rows: Row[]) => sumMoney(rows.map((j) => j.price));
   const byGroomer = new Map<string, { n: number; total: number }>();
   [...done, ...confirmed].forEach((j) => {
     const k = j.assigned?.full_name ?? "Unassigned";
     const cur = byGroomer.get(k) ?? { n: 0, total: 0 };
-    byGroomer.set(k, { n: cur.n + 1, total: cur.total + (j.price == null ? 0 : Number(j.price)) });
+    byGroomer.set(k, { n: cur.n + 1, total: sumMoney([cur.total, j.price]) });
   });
 
   return (
@@ -73,8 +73,8 @@ export default async function History({ searchParams }: { searchParams: Promise<
         <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
             ["Jobs", String(jobs.length)],
-            ["Done", `${done.length} · ${fmtPrice(sum(done)) || "$0"}`],
-            ["Confirmed, upcoming", `${confirmed.length} · ${fmtPrice(sum(confirmed)) || "$0"}`],
+            ["Done", `${done.length} · ${fmtPrice(sum(done))}`],
+            ["Confirmed, upcoming", `${confirmed.length} · ${fmtPrice(sum(confirmed))}`],
             ["Cancelled", String(cancelled.length)],
           ].map(([k, v]) => (
             <div key={k} className="card py-4">

@@ -5,8 +5,10 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { PushToggle } from "@/components/PushToggle";
 import { Empty, JobSummary, SectionTitle, StatusChip, type JobRow } from "@/components/ui";
 import { checkIn, completeJob, respond, withdraw } from "@/app/actions/groomer";
-import { addDays, fmtDate, fmtPrice, fmtWindow, planningWeek, todayISO } from "@/lib/format";
+import { addDays, fmtDate, fmtPrice, fmtWindow, planningWeek, sumMoney, todayISO } from "@/lib/format";
 import { TZ } from "@/lib/config";
+import { ClientCard, type ClientInfo } from "@/components/ClientCard";
+import { commissionOf } from "@/lib/commission";
 
 type Job = JobRow & {
   assigned_groomer_id: string | null;
@@ -51,11 +53,16 @@ export default async function GroomerHome() {
     );
 
   const upcoming = jobs.filter((j) => mine(j) && j.status === "confirmed").sort(byDate);
-  const addresses = new Map<string, string | null>(
+  const clients = new Map<string, ClientInfo | null>(
     await Promise.all(
-      upcoming.map(async (j) => [j.id, (await supabase.rpc("job_address", { p_request: j.id })).data as string | null] as const),
+      upcoming.map(async (j) => {
+        const { data } = await supabase.rpc("job_client", { p_request: j.id });
+        return [j.id, ((data as ClientInfo[] | null) ?? [])[0] ?? null] as const;
+      }),
     ),
   );
+  const { data: pctData } = await supabase.rpc("commission_percent");
+  const pct = pctData == null ? null : Number(pctData);
   const open = jobs.filter((j) => j.status === "open" && j.preferred_date >= addDays(today, -1)).sort(byDate);
   // Jobs I answered that went to someone else or were cancelled (recent ones only).
   const notChosen = jobs
@@ -64,7 +71,8 @@ export default async function GroomerHome() {
   const past = jobs.filter((j) => mine(j) && (j.status === "completed" || j.status === "cancelled"));
   const thisMonth = today.slice(0, 7);
   const doneThisMonth = past.filter((j) => j.status === "completed" && (j.confirmed_date ?? "").startsWith(thisMonth)).length;
-  const unpaid = past.filter((j) => j.status === "completed" && !j.paid_at);
+  const owed = past.filter((j) => j.status === "completed" && !j.paid_at);
+  const owedTotal = sumMoney(owed.map((j) => commissionOf(j, pct)));
 
   return (
     <>
@@ -82,14 +90,6 @@ export default async function GroomerHome() {
             </span>
           </Link>
         )}
-        {!profile.pay_handle && (
-          <Link href="/groomer/profile" className="card mt-3 flex items-center gap-3 py-3">
-            <span className="text-2xl">💵</span>
-            <span className="text-sm">
-              <b>Add how you get paid</b> (Zelle, Venmo…) so Bruno can pay you.
-            </span>
-          </Link>
-        )}
 
         <SectionTitle count={upcoming.length}>Your confirmed jobs</SectionTitle>
         {upcoming.length ? (
@@ -100,17 +100,10 @@ export default async function GroomerHome() {
               return (
                 <div key={j.id} className="card ring-2 ring-emerald-300">
                   <JobSummary job={j} />
-                  {addresses.get(j.id) && (
-                    <a
-                      className="mt-3 flex items-center gap-2 rounded-2xl bg-sky p-3 text-sm font-semibold"
-                      target="_blank"
-                      rel="noreferrer"
-                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addresses.get(j.id)!)}`}
-                    >
-                      📍 <span className="underline">{addresses.get(j.id)}</span>
-                      <span className="ml-auto text-xs text-brand">Open in Maps</span>
-                    </a>
-                  )}
+                  <ClientCard
+                    c={clients.get(j.id)}
+                    smsText={`Hi${clients.get(j.id)?.owner_name ? ` ${clients.get(j.id)!.owner_name}` : ""}! This is ${profile.full_name.split(" ")[0]} from Pet House, your groomer for ${fmtDate(date)}.`}
+                  />
                   {j.notes && <p className="mt-3 rounded-2xl bg-sky p-3 text-sm">{j.notes}</p>}
 
                   {!j.arrived_at ? (
@@ -228,7 +221,8 @@ export default async function GroomerHome() {
             <summary className="cursor-pointer list-none">
               <div className="card flex items-center justify-between py-3">
                 <span className="font-bold">
-                  {doneThisMonth} done this month · {unpaid.length} waiting for payment
+                  {doneThisMonth} done this month
+                  {owedTotal > 0 ? ` · ${fmtPrice(owedTotal)} commission owed to Pet House` : ""}
                 </span>
                 <span className="text-sm font-bold text-brand group-open:hidden">Show</span>
                 <span className="hidden text-sm font-bold text-brand group-open:inline">Hide</span>
@@ -245,12 +239,11 @@ export default async function GroomerHome() {
                         {j.status === "completed" &&
                           (j.paid_at ? (
                             <span className="chip bg-emerald-100 text-emerald-800">
-                              💵 Paid{j.payout_amount != null ? ` ${fmtPrice(j.payout_amount)}` : ""}
-                              {j.paid_method ? ` · ${j.paid_method}` : ""} · {fmtDate(j.paid_at.slice(0, 10))}
+                              ✓ Commission paid{j.payout_amount != null ? ` ${fmtPrice(j.payout_amount)}` : ""} · {fmtDate(j.paid_at.slice(0, 10))}
                             </span>
-                          ) : (
-                            <span className="chip bg-sun/25 text-navy">Payment pending</span>
-                          ))}
+                          ) : commissionOf(j, pct) != null ? (
+                            <span className="chip bg-sun/25 text-navy">Owe Pet House {fmtPrice(commissionOf(j, pct))}</span>
+                          ) : null)}
                       </div>
                     }
                   />

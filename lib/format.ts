@@ -70,10 +70,49 @@ export function jobName(job: { dog_name: string | null; service: string }) {
   return job.dog_name?.trim() || job.service;
 }
 
-/** "$65" or "$62.50"; empty when no price was entered. */
+/** Always two decimals: "$120.00", "$89.99". Empty when no amount. */
 export function fmtPrice(p: number | string | null | undefined) {
   if (p === null || p === undefined || p === "") return "";
   const n = Number(p);
   if (!Number.isFinite(n)) return "";
-  return n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: n % 1 ? 2 : 0 });
+  return n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** Reads "89.99", "89,99", "$1,234.50" or "1.234,50" as a number rounded to cents. null when empty; NaN when invalid. */
+export function parseMoney(raw: string | null | undefined): number | null {
+  let s = String(raw ?? "").replace(/[$\s]/g, "");
+  if (!s) return null;
+  if (s.includes(",") && s.includes(".")) {
+    // whichever comes last is the decimal separator
+    s = s.lastIndexOf(",") > s.lastIndexOf(".") ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  } else if (s.includes(",")) {
+    s = /,\d{1,2}$/.test(s) ? s.replace(",", ".") : s.replace(/,/g, "");
+  }
+  if (!/^\d+(\.\d{0,2})?$/.test(s)) return NaN;
+  return Math.round(Number(s) * 100) / 100;
+}
+
+/** Adds money without floating-point drift. */
+export function sumMoney(values: (number | string | null | undefined)[]) {
+  return values.reduce<number>((t, v) => t + Math.round(Number(v ?? 0) * 100), 0) / 100;
+}
+
+export type Address = { address?: string | null; unit?: string | null; city?: string | null; state?: string | null; zip?: string | null };
+
+export function fullAddress(a: Address | null | undefined) {
+  if (!a) return "";
+  const line1 = [a.address, a.unit].filter(Boolean).join(", ");
+  const line2 = [a.city, [a.state, a.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+  return [line1, line2].filter(Boolean).join(", ");
+}
+
+/** Address used for Maps (apartment left out so Google finds the building). */
+function mapsQuery(a: Address) {
+  return [a.address, a.city, a.state, a.zip].filter(Boolean).join(", ");
+}
+export function mapsLink(a: Address) {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery(a))}`;
+}
+export function directionsLink(a: Address) {
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(mapsQuery(a))}`;
 }

@@ -11,7 +11,7 @@ export function Header({ profile }: { profile?: Profile | null }) {
         ["/admin", "Jobs"],
         ["/admin/schedule", "Availability"],
         ["/admin/history", "History"],
-        ["/admin/payouts", "Payouts"],
+        ["/admin/payouts", "Commissions"],
         ["/admin/team", "Team"],
         ["/admin/feedback", "Feedback"],
       ]

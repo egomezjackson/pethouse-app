@@ -144,7 +144,7 @@ export async function updateProfile(_: { error?: string; ok?: string } | undefin
   if (!full_name) return { error: "Please enter your name." };
   const { error } = await supabase
     .from("profiles")
-    .update({ full_name, phone: s(f, "phone") || null, pay_method: s(f, "pay_method") || null, pay_handle: s(f, "pay_handle") || null })
+    .update({ full_name, phone: s(f, "phone") || null })
     .eq("id", profile.id);
   if (error) return { error: error.message };
   revalidatePath("/groomer/profile");

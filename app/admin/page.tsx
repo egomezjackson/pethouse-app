@@ -70,7 +70,7 @@ export default async function AdminHome() {
                 )}
                 {j.status === "completed" && (
                   <span className={`chip ${j.paid_at ? "bg-emerald-50 text-emerald-800" : "bg-sun/25 text-navy"}`}>
-                    {j.paid_at ? "💵 Paid" : "Not paid yet"}
+                    {j.paid_at ? "💵 Commission received" : "Commission pending"}
                   </span>
                 )}
                 {j.contact?.owner_name && <span className="chip bg-navy/5 text-navy/60">Client: {j.contact.owner_name}</span>}

@@ -5,7 +5,9 @@ import { Header } from "@/components/Header";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Timeline, type JobEvent } from "@/components/Timeline";
 import { JobSummary, StatusChip, type JobRow } from "@/components/ui";
-import { assignDirect, confirmResponse, deleteJob, markPaid, markReviewed, sendJob, setJobStatus, unmarkPaid } from "@/app/actions/admin";
+import { assignDirect, confirmResponse, deleteJob, markPaid, markReviewed, sendJob, setJobCommission, setJobStatus, unmarkPaid } from "@/app/actions/admin";
+import { ClientCard, type ClientInfo } from "@/components/ClientCard";
+import { commissionOf } from "@/lib/commission";
 import { PAY_METHODS, TZ } from "@/lib/config";
 import { fmtDate, fmtDateLong, fmtPrice, fmtWindow, jobName, smsLink, telLink } from "@/lib/format";
 
@@ -30,14 +32,14 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const { supabase, profile } = await requireAdmin();
   const { data } = await supabase
     .from("requests")
-    .select("*, contact:request_contacts(owner_name,address)")
+    .select("*, contact:request_contacts(owner_name,owner_phone,address,unit,city,state,zip)")
     .eq("id", id)
     .maybeSingle();
   if (!data) notFound();
   const job = data as JobRow & {
     assigned_groomer_id: string | null;
     sent_at: string | null;
-    contact: { owner_name: string; address: string | null } | null;
+    contact: (ClientInfo & { owner_name: string }) | null;
     arrived_at: string | null;
     completed_at: string | null;
     completion_note: string | null;
@@ -55,7 +57,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
       .select("*, groomer:profiles(full_name,phone,email)")
       .eq("request_id", id)
       .order("created_at"),
-    supabase.from("profiles").select("id,full_name,phone,pay_method,pay_handle").eq("role", "groomer").eq("status", "approved").order("full_name"),
+    supabase.from("profiles").select("id,full_name,phone").eq("role", "groomer").eq("status", "approved").order("full_name"),
     supabase
       .from("availability")
       .select("groomer_id,start_time,end_time")
@@ -65,6 +67,9 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
     supabase.from("job_events").select("id,created_at,kind,detail").eq("request_id", id).order("created_at"),
   ]);
   const responses = (resps ?? []) as Resp[];
+  const { data: pctRow } = await supabase.from("app_settings").select("value").eq("key", "commission_percent").maybeSingle();
+  const pct = pctRow?.value ? Number(pctRow.value) : null;
+  const commission = commissionOf(job, pct);
   const team = groomers ?? [];
   const availMap = new Map<string, string[]>();
   (avail ?? []).forEach((a) => {
@@ -92,13 +97,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             {job.contact?.owner_name && <span className="chip bg-navy/5 text-navy/70">Client: {job.contact.owner_name}</span>}
             {job.sent_at && <span className="text-xs text-navy/50">Last sent {new Date(job.sent_at).toLocaleString("en-US")}</span>}
           </div>
-          {job.contact?.address && (
-            <p className="mt-3 text-sm">
-              🔒 <a className="font-semibold underline" target="_blank" rel="noreferrer"
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(job.contact.address)}`}>{job.contact.address}</a>
-              <span className="text-navy/50"> · only the confirmed groomer sees this</span>
-            </p>
-          )}
+          <ClientCard c={job.contact} note="🔒 Only the groomer you confirm sees the client's name, phone and address." />
           {job.notes && <p className="mt-3 rounded-2xl bg-sky p-3 text-sm">{job.notes}</p>}
           {job.status === "confirmed" && (
             <p className="mt-3 text-sm text-navy/70">
@@ -153,37 +152,51 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             </form>
 
             <div className="mt-5 border-t border-navy/5 pt-4">
-              <h3 className="font-bold">💵 Payout</h3>
-              {assigned && (
-                <p className="text-sm text-navy/70">
-                  {assigned.pay_handle ? `${assigned.pay_method ?? "Pay"}: ${assigned.pay_handle}` : `${assigned.full_name} hasn't added payment details yet.`}
-                </p>
-              )}
+              <h3 className="font-bold">💵 Pet House commission</h3>
+              <p className="text-sm text-navy/70">
+                {commission != null
+                  ? `${assigned?.full_name ?? "The groomer"} owes ${fmtPrice(commission)}${
+                      job.payout_amount == null && pct != null ? ` (${pct}% of ${fmtPrice(job.price)})` : " (custom amount)"
+                    }.`
+                  : "Set your commission % on the Commissions page, or enter an amount below."}
+              </p>
               {job.paid_at ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span className="chip bg-emerald-100 px-3 py-1 text-sm text-emerald-800">
-                    Paid {fmtPrice(job.payout_amount)} {job.paid_method ? `via ${job.paid_method}` : ""} · {stamp(job.paid_at)}
+                    Received {fmtPrice(job.payout_amount)} {job.paid_method ? `via ${job.paid_method}` : ""} · {stamp(job.paid_at)}
                   </span>
                   {job.paid_note && <span className="text-sm text-navy/60">“{job.paid_note}”</span>}
                   <form action={unmarkPaid}>
                     <input type="hidden" name="id" value={job.id} />
-                    <SubmitButton className="btn-ghost btn-sm" confirm="Remove this payment record?">Undo</SubmitButton>
+                    <SubmitButton className="btn-ghost btn-sm" confirm="Remove this commission record?">Undo</SubmitButton>
                   </form>
                 </div>
               ) : (
-                <form action={markPaid} className="mt-2 grid gap-2 sm:grid-cols-[8rem_9rem_1fr_auto]">
-                  <input type="hidden" name="id" value={job.id} />
-                  <div className="relative">
-                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-bold text-navy/60">$</span>
-                    <input className="field py-2 pl-7" name="amount" type="number" min={0} step="0.01" inputMode="decimal"
-                      defaultValue={job.payout_amount ?? job.price ?? ""} placeholder="Amount" />
-                  </div>
-                  <select className="field py-2" name="method" defaultValue={assigned?.pay_method ?? "Zelle"}>
-                    {PAY_METHODS.map((m) => <option key={m}>{m}</option>)}
-                  </select>
-                  <input className="field py-2" name="note" placeholder="Note (optional)" />
-                  <SubmitButton className="btn-navy btn-sm">I paid them</SubmitButton>
-                </form>
+                <>
+                  <form action={markPaid} className="mt-2 grid gap-2 sm:grid-cols-[8rem_9rem_1fr_auto]">
+                    <input type="hidden" name="id" value={job.id} />
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-bold text-navy/60">$</span>
+                      <input className="field py-2 pl-7" name="amount" type="text" inputMode="decimal" autoComplete="off"
+                        defaultValue={commission != null ? commission.toFixed(2) : ""} placeholder="0.00" />
+                    </div>
+                    <select className="field py-2" name="method" defaultValue="Zelle">
+                      {PAY_METHODS.map((m) => <option key={m}>{m}</option>)}
+                    </select>
+                    <input className="field py-2" name="note" placeholder="Note (optional)" />
+                    <SubmitButton className="btn-navy btn-sm">I received it</SubmitButton>
+                  </form>
+                  <details className="mt-2 text-sm">
+                    <summary className="cursor-pointer text-navy/50">Different commission for this job?</summary>
+                    <form action={setJobCommission} className="mt-2 flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="id" value={job.id} />
+                      <input className="field max-w-[9rem] py-2" name="amount" type="text" inputMode="decimal" autoComplete="off"
+                        placeholder="e.g. 15.00" defaultValue={job.payout_amount != null ? Number(job.payout_amount).toFixed(2) : ""} />
+                      <SubmitButton className="btn-ghost btn-sm">Save</SubmitButton>
+                      <span className="text-xs text-navy/50">Leave empty to use your default %.</span>
+                    </form>
+                  </details>
+                </>
               )}
             </div>
           </div>

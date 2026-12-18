@@ -17,8 +17,13 @@ export type JobDefaults = {
   dog_size: string;
   area: string;
   address: string;
+  unit: string;
+  city: string;
+  state: string;
+  zip: string;
   notes: string;
   client: string;
+  client_phone: string;
 };
 
 export function JobForm({ today, job }: { today: string; job?: JobDefaults }) {
@@ -66,7 +71,7 @@ export function JobForm({ today, job }: { today: string; job?: JobDefaults }) {
           <label className="label" htmlFor="price">Price</label>
           <div className="relative">
             <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 font-bold text-navy/60">$</span>
-            <input className="field pl-8" id="price" name="price" type="number" inputMode="decimal" min={0} step="0.01" placeholder="65" defaultValue={job?.price ?? ""} />
+            <input className="field pl-8" id="price" name="price" type="text" inputMode="decimal" autoComplete="off" placeholder="89.99" defaultValue={job?.price ?? ""} />
           </div>
           <p className="mt-1 text-xs text-navy/60">Shown to groomers in the alert and on the job.</p>
         </div>
@@ -95,11 +100,6 @@ export function JobForm({ today, job }: { today: string; job?: JobDefaults }) {
           <p className="mt-1 text-xs text-navy/60">All groomers see this, so they know roughly where it is.</p>
         </div>
         <div>
-          <label className="label" htmlFor="address">Full address <span className="font-normal text-navy/50">(optional)</span></label>
-          <input className="field" id="address" name="address" autoComplete="off" placeholder="123 W 87th St, Apt 4B, New York, NY" defaultValue={job?.address ?? ""} />
-          <p className="mt-1 text-xs text-navy/60">🔒 Hidden from groomers. Only the groomer you confirm sees it.</p>
-        </div>
-        <div>
           <label className="label" htmlFor="notes">Notes for groomers</label>
           <textarea className="field" id="notes" name="notes" rows={3} placeholder="Anxious with dryers, matted coat…" defaultValue={job?.notes ?? ""} />
         </div>
@@ -107,8 +107,42 @@ export function JobForm({ today, job }: { today: string; job?: JobDefaults }) {
 
       <div className="card space-y-4">
         <div>
-          <label className="label" htmlFor="client">Client (only you see this)</label>
-          <input className="field" id="client" name="client" placeholder="Optional, e.g. Sarah · Instagram" defaultValue={job?.client ?? ""} />
+          <h2 className="text-lg font-bold">Client</h2>
+          <p className="text-xs text-navy/60">🔒 Hidden from groomers. Only the groomer you confirm sees the client&apos;s name, phone and address.</p>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="label" htmlFor="client">Name</label>
+            <input className="field" id="client" name="client" autoComplete="off" placeholder="Sarah" defaultValue={job?.client ?? ""} />
+          </div>
+          <div>
+            <label className="label" htmlFor="client_phone">Phone</label>
+            <input className="field" id="client_phone" name="client_phone" type="tel" autoComplete="off" placeholder="(212) 555-0123" defaultValue={job?.client_phone ?? ""} />
+          </div>
+        </div>
+        <div>
+          <label className="label" htmlFor="address">Street address</label>
+          <input className="field" id="address" name="address" autoComplete="off" placeholder="123 W 87th St" defaultValue={job?.address ?? ""} />
+        </div>
+        <div className="grid grid-cols-[1fr_1fr] gap-3">
+          <div>
+            <label className="label" htmlFor="unit">Apt / unit</label>
+            <input className="field" id="unit" name="unit" autoComplete="off" placeholder="4B" defaultValue={job?.unit ?? ""} />
+          </div>
+          <div>
+            <label className="label" htmlFor="city">City</label>
+            <input className="field" id="city" name="city" autoComplete="off" placeholder="New York" defaultValue={job?.city ?? ""} />
+          </div>
+        </div>
+        <div className="grid grid-cols-[1fr_1fr] gap-3">
+          <div>
+            <label className="label" htmlFor="state">State</label>
+            <input className="field" id="state" name="state" autoComplete="off" placeholder="NY" maxLength={20} defaultValue={job?.state ?? ""} />
+          </div>
+          <div>
+            <label className="label" htmlFor="zip">ZIP code</label>
+            <input className="field" id="zip" name="zip" inputMode="numeric" autoComplete="off" placeholder="10024" maxLength={10} defaultValue={job?.zip ?? ""} />
+          </div>
         </div>
         {!job && (
           <label className="flex items-center gap-3 rounded-2xl bg-sky p-3 font-bold">

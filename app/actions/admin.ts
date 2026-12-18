@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { emailHtml, sendEmail } from "@/lib/email";
-import { fmtDateLong, fmtWindow, planningWeek, fmtDate, addDays, jobName, fmtPrice } from "@/lib/format";
+import { fmtDateLong, fmtWindow, planningWeek, fmtDate, addDays, jobName, fmtPrice, parseMoney, fullAddress } from "@/lib/format";
 import { SUPABASE_KEY, SUPABASE_URL } from "@/lib/config";
 import type { FormState } from "@/app/actions/auth";
 import { pushToUsers } from "@/lib/push";
@@ -68,6 +68,8 @@ async function notifyGroomers(
 
 export async function createJob(_: FormState, f: FormData): Promise<FormState> {
   const { supabase } = await requireAdmin();
+  const price = parseMoney(s(f, "price"));
+  if (price !== null && (Number.isNaN(price) || price < 0)) return { error: "Please enter a valid price, like 89.99." };
   const { data: id, error } = await supabase.rpc("create_job", {
     p_client: s(f, "client"),
     p_dog_name: s(f, "dog_name"),
@@ -79,12 +81,16 @@ export async function createJob(_: FormState, f: FormData): Promise<FormState> {
     p_start: s(f, "start"),
     p_end: s(f, "end"),
     p_notes: s(f, "notes"),
-    p_price: s(f, "price") === "" ? null : Number(s(f, "price")),
+    p_price: price,
     p_address: s(f, "address"),
+    p_unit: s(f, "unit"),
+    p_city: s(f, "city"),
+    p_state: s(f, "state"),
+    p_zip: s(f, "zip"),
+    p_client_phone: s(f, "client_phone"),
   });
   if (error) return { error: error.message };
-  const priceIn = s(f, "price");
-  await logEvent(supabase, id as string, "created", `Job created${priceIn ? ` · ${fmtPrice(priceIn)}` : ""}`);
+  await logEvent(supabase, id as string, "created", `Job created${price != null ? ` · ${fmtPrice(price)}` : ""}`);
 
   if (f.get("send_now") === "on") {
     const { data: groomers } = await supabase
@@ -163,7 +169,11 @@ async function finalize(
   const ids = [groomerId, ...(others ?? []).map((o) => o.groomer_id)];
   const { data: people } = await supabase.from("profiles").select("id,email,full_name").in("id", ids);
   const chosen = people?.find((p) => p.id === groomerId);
-  const { data: contact } = await supabase.from("request_contacts").select("address").eq("request_id", id).maybeSingle();
+  const { data: contact } = await supabase
+    .from("request_contacts")
+    .select("owner_name,owner_phone,address,unit,city,state,zip")
+    .eq("request_id", id)
+    .maybeSingle();
   await logEvent(supabase, id, "confirmed", `Confirmed with ${chosen?.full_name ?? "a groomer"} for ${fmtDate(date)}, ${fmtWindow(start, end)}`);
   const j = job as Job;
   if (chosen) {
@@ -180,7 +190,8 @@ async function finalize(
         intro: "Bruno confirmed this job for you. Details below.",
         rows: [
           ["Confirmed time", `${fmtDateLong(date)}, ${fmtWindow(start, end)}`],
-          ["Address", contact?.address],
+          ["Client", [contact?.owner_name, contact?.owner_phone].filter(Boolean).join(" · ")],
+          ["Address", fullAddress(contact)],
           ...jobRows(j).slice(1),
         ],
         cta: { text: "See my jobs", path: "/groomer" },
@@ -258,10 +269,10 @@ export async function updateJob(_: FormState, f: FormData): Promise<FormState> {
   const start = s(f, "start");
   const end = s(f, "end");
   const service = s(f, "service");
-  const price = s(f, "price") === "" ? null : Number(s(f, "price"));
+  const price = parseMoney(s(f, "price"));
   if (!service) return { error: "Please choose a service." };
   if (!date || !start || !end || end <= start) return { error: "The end of the time window must be after the start." };
-  if (price !== null && (!Number.isFinite(price) || price < 0)) return { error: "Please enter a valid price." };
+  if (price !== null && (Number.isNaN(price) || price < 0)) return { error: "Please enter a valid price, like 89.99." };
 
   const { data: before } = await supabase.from("requests").select("*").eq("id", id).single();
   if (!before) return { error: "Job not found." };
@@ -296,14 +307,27 @@ export async function updateJob(_: FormState, f: FormData): Promise<FormState> {
   }
   if (changes.length) await logEvent(supabase, id, "edited", `Edited: ${changes.join("; ")}`);
 
-  const client = s(f, "client");
-  const address = s(f, "address");
-  const { data: oldContact } = await supabase.from("request_contacts").select("address").eq("request_id", id).maybeSingle();
-  if (client || address) await supabase.from("request_contacts").upsert({ request_id: id, owner_name: client, address: address || null });
+  const contact = {
+    owner_name: s(f, "client"),
+    owner_phone: s(f, "client_phone") || null,
+    address: s(f, "address") || null,
+    unit: s(f, "unit") || null,
+    city: s(f, "city") || null,
+    state: s(f, "state") || null,
+    zip: s(f, "zip") || null,
+  };
+  const { data: oldContact } = await supabase
+    .from("request_contacts")
+    .select("owner_name,owner_phone,address,unit,city,state,zip")
+    .eq("request_id", id)
+    .maybeSingle();
+  const hasContact = Object.values(contact).some(Boolean);
+  if (hasContact) await supabase.from("request_contacts").upsert({ request_id: id, ...contact });
   else await supabase.from("request_contacts").delete().eq("request_id", id);
-  if ((oldContact?.address ?? "") !== address) {
-    await logEvent(supabase, id, "edited", address ? "Address updated" : "Address removed");
-  }
+  const address = fullAddress(contact);
+  if (fullAddress(oldContact) !== address) await logEvent(supabase, id, "edited", address ? "Address updated" : "Address removed");
+  if ((oldContact?.owner_phone ?? null) !== contact.owner_phone || (oldContact?.owner_name ?? "") !== contact.owner_name)
+    await logEvent(supabase, id, "edited", "Client details updated");
 
   const canNotify = before.status === "open" || (before.status === "confirmed" && !!before.assigned_groomer_id);
   if (f.get("notify") === "on" && canNotify) {
@@ -323,7 +347,10 @@ export async function updateJob(_: FormState, f: FormData): Promise<FormState> {
       html: emailHtml({
         title: "A job was updated",
         intro: "Bruno changed some details. Here's the latest.",
-        rows: before.status === "confirmed" && address ? [...jobRows(j), ["Address", address]] : jobRows(j),
+        rows:
+          before.status === "confirmed"
+            ? [...jobRows(j), ["Client", [contact.owner_name, contact.owner_phone].filter(Boolean).join(" · ")], ["Address", address]]
+            : jobRows(j),
         cta: { text: "See the job", path: "/groomer" },
       }),
     });
@@ -419,34 +446,73 @@ export async function markReviewed(f: FormData) {
   revalidatePath("/admin");
 }
 
-/** Mark one or more completed jobs as paid (manual record — no money moves). */
+/** Commission % Bruno charges per job (stored in app_settings). */
+export async function setCommissionPercent(_: FormState, f: FormData): Promise<FormState> {
+  const { supabase } = await requireAdmin();
+  const pct = parseMoney(s(f, "percent"));
+  if (pct === null || Number.isNaN(pct) || pct < 0 || pct > 100) return { error: "Enter a percent between 0 and 100, like 20." };
+  const { error } = await supabase.from("app_settings").upsert({ key: "commission_percent", value: String(pct) });
+  if (error) return { error: error.message };
+  revalidatePath("/admin/payouts");
+  return { ok: `Saved: ${pct}% of each job.` };
+}
+
+/**
+ * Record that a groomer paid Pet House its commission for one or more jobs (manual record — no money moves).
+ * Columns reused: payout_amount = commission, paid_at = when received, paid_method = how they paid.
+ */
 export async function markPaid(f: FormData) {
   const { supabase } = await requireAdmin();
   const ids = f.getAll("id").map(String).filter(Boolean);
   const method = s(f, "method") || null;
   const note = s(f, "note") || null;
-  const amountRaw = s(f, "amount");
+  const typed = parseMoney(s(f, "amount"));
   if (!ids.length) return;
+  if (typed !== null && Number.isNaN(typed)) throw new Error("Please enter a valid amount, like 18.00.");
+  const { data: pctRow } = await supabase.from("app_settings").select("value").eq("key", "commission_percent").maybeSingle();
+  const pct = pctRow?.value ? Number(pctRow.value) : null;
   for (const id of ids) {
     const { data: job } = await supabase.from("requests").select("price,payout_amount").eq("id", id).single();
-    const amount =
-      ids.length === 1 && amountRaw !== "" ? Number(amountRaw) : job?.payout_amount ?? (job?.price == null ? null : Number(job.price));
+    const computed =
+      job?.payout_amount != null
+        ? Number(job.payout_amount)
+        : pct != null && job?.price != null
+          ? Math.round(Number(job.price) * pct) / 100
+          : null;
+    const amount = ids.length === 1 && typed !== null ? typed : computed;
     await supabase
       .from("requests")
       .update({ paid_at: new Date().toISOString(), paid_method: method, paid_note: note, payout_amount: amount })
       .eq("id", id);
-    await logEvent(supabase, id, "paid", `Marked as paid${amount != null ? ` ${fmtPrice(amount)}` : ""}${method ? ` via ${method}` : ""}${note ? ` — ${note}` : ""}`);
+    await logEvent(
+      supabase,
+      id,
+      "paid",
+      `Commission received${amount != null ? ` ${fmtPrice(amount)}` : ""}${method ? ` via ${method}` : ""}${note ? ` — ${note}` : ""}`,
+    );
   }
   revalidatePath("/admin/payouts");
   revalidatePath("/admin");
   ids.forEach((id) => revalidatePath(`/admin/jobs/${id}`));
 }
 
+/** Override the commission for one job (e.g. a discount or a special deal). Empty = back to the default %. */
+export async function setJobCommission(f: FormData) {
+  const { supabase } = await requireAdmin();
+  const id = s(f, "id");
+  const amount = parseMoney(s(f, "amount"));
+  if (amount !== null && Number.isNaN(amount)) throw new Error("Please enter a valid amount, like 18.00.");
+  await supabase.from("requests").update({ payout_amount: amount }).eq("id", id);
+  await logEvent(supabase, id, "edited", amount === null ? "Commission back to the default %" : `Commission set to ${fmtPrice(amount)}`);
+  revalidatePath(`/admin/jobs/${id}`);
+  revalidatePath("/admin/payouts");
+}
+
 export async function unmarkPaid(f: FormData) {
   const { supabase } = await requireAdmin();
   const id = s(f, "id");
   await supabase.from("requests").update({ paid_at: null, paid_method: null, paid_note: null }).eq("id", id);
-  await logEvent(supabase, id, "unpaid", "Payment record removed");
+  await logEvent(supabase, id, "unpaid", "Commission record removed");
   revalidatePath("/admin/payouts");
   revalidatePath(`/admin/jobs/${id}`);
 }
