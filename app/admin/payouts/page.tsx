@@ -5,7 +5,8 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { CommissionSetting } from "@/components/CommissionSetting";
 import { Empty, SectionTitle } from "@/components/ui";
 import { markPaid, unmarkPaid } from "@/app/actions/admin";
-import { commissionOf } from "@/lib/commission";
+import { breakdown } from "@/lib/money";
+import { getMoneySettings } from "@/lib/settings";
 import { fmtDate, fmtPrice, smsLink, sumMoney } from "@/lib/format";
 import { PAY_METHODS, TZ } from "@/lib/config";
 
@@ -14,6 +15,7 @@ type Row = {
   service: string;
   dog_name: string | null;
   price: number | string | null;
+  tax_percent: number | string | null;
   payout_amount: number | string | null;
   confirmed_date: string | null;
   preferred_date: string;
@@ -27,22 +29,23 @@ type Row = {
 // Money flow: the client pays the groomer; the groomer then pays Pet House its commission.
 export default async function Commissions() {
   const { supabase, profile } = await requireAdmin();
-  const [{ data }, { data: pctRow }] = await Promise.all([
+  const [{ data }, settings] = await Promise.all([
     supabase
       .from("requests")
       .select(
-        "id,service,dog_name,price,payout_amount,confirmed_date,preferred_date,paid_at,paid_method,paid_note,assigned_groomer_id, groomer:profiles!requests_assigned_groomer_id_fkey(id,full_name,phone)",
+        "id,service,dog_name,price,tax_percent,payout_amount,confirmed_date,preferred_date,paid_at,paid_method,paid_note,assigned_groomer_id, groomer:profiles!requests_assigned_groomer_id_fkey(id,full_name,phone)",
       )
       .eq("status", "completed")
       .order("confirmed_date", { ascending: false })
       .limit(300),
-    supabase.from("app_settings").select("value").eq("key", "commission_percent").maybeSingle(),
+    getMoneySettings(supabase),
   ]);
-  const pct = pctRow?.value ? Number(pctRow.value) : null;
+  const pct = settings.commissionPct;
   const jobs = (data ?? []) as unknown as Row[];
   const owedJobs = jobs.filter((j) => !j.paid_at);
   const received = jobs.filter((j) => j.paid_at).sort((a, b) => b.paid_at!.localeCompare(a.paid_at!)).slice(0, 50);
-  const owed = (j: Row) => commissionOf(j, pct);
+  const money = (j: Row) => breakdown(j, pct);
+  const owed = (j: Row) => money(j).toPetHouse;
 
   const groups = new Map<string, Row[]>();
   owedJobs.forEach((j) => {
@@ -50,28 +53,35 @@ export default async function Commissions() {
     groups.set(k, [...(groups.get(k) ?? []), j]);
   });
   const totalOwed = sumMoney(owedJobs.map(owed));
-  const totalReceived = sumMoney(received.map((j) => j.payout_amount));
+  const owedCommission = sumMoney(owedJobs.map((j) => money(j).commission));
+  const owedTax = sumMoney(owedJobs.map((j) => money(j).tax));
+  const totalReceived = sumMoney(received.map(owed));
+  const receivedTax = sumMoney(received.map((j) => money(j).tax));
 
   return (
     <>
       <Header profile={profile} />
       <main className="mx-auto max-w-3xl px-4 pb-16">
-        <h1 className="mt-6 text-3xl font-bold">Commissions</h1>
+        <h1 className="mt-6 text-3xl font-bold">Commissions & sales tax</h1>
         <p className="text-navy/60">
-          Clients pay the groomer directly. Each groomer then sends Pet House its commission. Mark it here when it arrives;
-          no money moves through the app.
+          Clients pay the groomer the service price plus sales tax. Each groomer then sends Pet House its commission and the
+          sales tax they collected. Mark it here when it arrives; no money moves through the app.
         </p>
 
-        <CommissionSetting pct={pct} />
+        <CommissionSetting pct={pct} taxPct={settings.taxPct} />
 
         <div className="mt-3 grid grid-cols-2 gap-3">
           <div className="card py-4">
             <div className="text-xs font-bold uppercase tracking-wide text-navy/50">Owed to Pet House</div>
             <div className="font-display text-2xl font-bold">{fmtPrice(totalOwed)}</div>
+            <div className="text-xs text-navy/60">
+              Commission {fmtPrice(owedCommission)} + sales tax {fmtPrice(owedTax)}
+            </div>
           </div>
           <div className="card py-4">
             <div className="text-xs font-bold uppercase tracking-wide text-navy/50">Received (recent)</div>
             <div className="font-display text-2xl font-bold">{fmtPrice(totalReceived)}</div>
+            <div className="text-xs text-navy/60">Includes sales tax {fmtPrice(receivedTax)} to set aside for the state</div>
           </div>
         </div>
 
@@ -81,6 +91,8 @@ export default async function Commissions() {
           {[...groups.entries()].map(([gid, rows]) => {
             const g = rows[0].groomer;
             const total = sumMoney(rows.map(owed));
+            const gComm = sumMoney(rows.map((j) => money(j).commission));
+            const gTax = sumMoney(rows.map((j) => money(j).tax));
             const missing = rows.some((j) => owed(j) == null);
             const first = g?.full_name.split(" ")[0] ?? "";
             return (
@@ -94,7 +106,9 @@ export default async function Commissions() {
                   </div>
                   <div className="text-right">
                     <div className="font-display text-2xl font-bold">{fmtPrice(total)}</div>
-                    <div className="text-xs text-navy/50">owed</div>
+                    <div className="text-xs text-navy/50">
+                      commission {fmtPrice(gComm)} + tax {fmtPrice(gTax)}
+                    </div>
                   </div>
                 </div>
                 <ul className="mt-3 divide-y divide-navy/5 text-sm">
@@ -102,9 +116,19 @@ export default async function Commissions() {
                     <li key={j.id} className="flex items-center justify-between gap-2 py-1.5">
                       <Link href={`/admin/jobs/${j.id}`} className="hover:underline">
                         {fmtDate(j.confirmed_date ?? j.preferred_date)} · {[j.service, j.dog_name].filter(Boolean).join(" · ")}
-                        <span className="text-navy/50"> · job {fmtPrice(j.price) || "no price"}</span>
+                        <span className="text-navy/50">
+                          {" "}· service {fmtPrice(j.price) || "no price"}
+                          {money(j).tax ? ` · client paid ${fmtPrice(money(j).clientPays)}` : ""}
+                        </span>
                       </Link>
-                      <span className="font-bold">{fmtPrice(owed(j)) || "—"}</span>
+                      <span className="text-right">
+                        <span className="font-bold">{fmtPrice(owed(j)) || "—"}</span>
+                        {money(j).tax > 0 && (
+                          <span className="block text-[11px] text-navy/50">
+                            {fmtPrice(money(j).commission)} + {fmtPrice(money(j).tax)} tax
+                          </span>
+                        )}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -131,7 +155,7 @@ export default async function Commissions() {
                 {smsLink(g?.phone, "") && total > 0 && (
                   <a
                     className="mt-2 inline-block text-sm font-bold text-brand"
-                    href={smsLink(g?.phone, `Hi ${first}! Quick reminder: the Pet House commission for your last ${rows.length} job${rows.length === 1 ? "" : "s"} is ${fmtPrice(total)}. Thanks! – Bruno`)!}
+                    href={smsLink(g?.phone, `Hi ${first}! Quick reminder: for your last ${rows.length} job${rows.length === 1 ? "" : "s"} please send Pet House ${fmtPrice(total)} (commission ${fmtPrice(gComm)} + sales tax ${fmtPrice(gTax)}). Thanks! – Bruno`)!}
                   >
                     💬 Text a friendly reminder
                   </a>
@@ -158,7 +182,14 @@ export default async function Commissions() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="font-bold">{fmtPrice(j.payout_amount)}</span>
+                  <span className="text-right">
+                    <span className="font-bold">{fmtPrice(owed(j))}</span>
+                    {money(j).tax > 0 && (
+                      <span className="block text-[11px] text-navy/50">
+                        {fmtPrice(money(j).commission)} + {fmtPrice(money(j).tax)} tax
+                      </span>
+                    )}
+                  </span>
                   <form action={unmarkPaid}>
                     <input type="hidden" name="id" value={j.id} />
                     <SubmitButton className="btn-ghost btn-sm" confirm="Remove this commission record?">Undo</SubmitButton>

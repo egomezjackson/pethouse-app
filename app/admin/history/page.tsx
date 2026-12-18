@@ -3,6 +3,8 @@ import { requireAdmin } from "@/lib/auth";
 import { Header } from "@/components/Header";
 import { Empty, StatusChip } from "@/components/ui";
 import { fmtDate, fmtPrice, fmtWindow, sumMoney, todayISO } from "@/lib/format";
+import { breakdown } from "@/lib/money";
+import { getMoneySettings } from "@/lib/settings";
 
 type Row = {
   id: string;
@@ -10,6 +12,8 @@ type Row = {
   dog_name: string | null;
   area: string | null;
   price: number | string | null;
+  tax_percent: number | string | null;
+  payout_amount: number | string | null;
   status: string;
   preferred_date: string;
   window_start: string;
@@ -45,11 +49,20 @@ export default async function History({ searchParams }: { searchParams: Promise<
     .order("preferred_date", { ascending: false })
     .order("window_start", { ascending: false });
   const jobs = (data ?? []) as Row[];
+  const { commissionPct } = await getMoneySettings(supabase);
+  const m = (j: Row) => breakdown(j, commissionPct);
 
   const done = jobs.filter((j) => j.status === "completed");
   const confirmed = jobs.filter((j) => j.status === "confirmed");
   const cancelled = jobs.filter((j) => j.status === "cancelled");
   const sum = (rows: Row[]) => sumMoney(rows.map((j) => j.price));
+  const doneMoney = {
+    services: sumMoney(done.map((j) => m(j).price)),
+    tax: sumMoney(done.map((j) => m(j).tax)),
+    clientsPaid: sumMoney(done.map((j) => m(j).clientPays)),
+    commission: sumMoney(done.map((j) => m(j).commission)),
+    groomersKept: sumMoney(done.map((j) => m(j).groomerKeeps)),
+  };
   const byGroomer = new Map<string, { n: number; total: number }>();
   [...done, ...confirmed].forEach((j) => {
     const k = j.assigned?.full_name ?? "Unassigned";
@@ -83,6 +96,30 @@ export default async function History({ searchParams }: { searchParams: Promise<
             </div>
           ))}
         </div>
+
+        {done.length > 0 && (
+          <div className="card mt-3">
+            <div className="mb-2 text-sm font-bold text-navy/70">Money from done jobs this month</div>
+            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-5">
+              {[
+                ["Services", doneMoney.services],
+                ["+ Sales tax", doneMoney.tax],
+                ["= Clients paid", doneMoney.clientsPaid],
+                ["Pet House commission", doneMoney.commission],
+                ["Groomers kept", doneMoney.groomersKept],
+              ].map(([k, v]) => (
+                <div key={k as string}>
+                  <div className="text-xs text-navy/50">{k}</div>
+                  <div className="font-display text-lg font-bold">{fmtPrice(v as number)}</div>
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-navy/50">
+              Pet House is owed commission + sales tax ({fmtPrice(sumMoney([doneMoney.commission, doneMoney.tax]))}). The sales tax is
+              owed to New York State, so set it aside.
+            </p>
+          </div>
+        )}
 
         {byGroomer.size > 0 && (
           <div className="card mt-3">
@@ -124,7 +161,14 @@ export default async function History({ searchParams }: { searchParams: Promise<
                       .join(" · ")}
                   </div>
                 </div>
-                <div className="font-display font-bold">{fmtPrice(j.price)}</div>
+                <div className="text-right">
+                  <div className="font-display font-bold">{fmtPrice(m(j).clientPays)}</div>
+                  {m(j).tax > 0 && (
+                    <div className="text-[11px] text-navy/50">
+                      {fmtPrice(m(j).price)} + {fmtPrice(m(j).tax)} tax
+                    </div>
+                  )}
+                </div>
                 <StatusChip status={j.status} />
               </Link>
             );

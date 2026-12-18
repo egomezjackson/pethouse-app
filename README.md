@@ -10,7 +10,8 @@ A small web app for Bruno (Pet House) to send grooming jobs to his groomers, col
 3. Groomers answer **I can take it** or **Propose a different time**. Bruno gets an email for each answer.
 4. Bruno taps **Confirm [name]**. The chosen groomer gets a confirmation email and alert. Groomers who weren't chosen just see "went to another groomer" in the app (no email). Bruno gets a one-tap **Text** button to message the groomer.
 4b. On the day, the groomer taps **I've arrived** (reminded to take a BEFORE photo), then **Mark job complete** (confirms before/after photos, optional note). Bruno gets an alert and the job moves to **Done — to review**.
-4c. **Commissions** page: clients pay the groomer directly; each groomer then owes Pet House a commission (default % set on that page, or a custom amount per job). Bruno taps **Received** when it arrives. Groomers see what they owe on their past jobs.
+4c. **Pricing:** Bruno enters the service price before tax; NYC sales tax (8.875%, setting) is added on top unless the job is marked tax-exempt (e.g. service dogs). The client pays the groomer price + tax. The groomer sends Pet House the commission (50% of the price) + the sales tax, and keeps the rest. Every screen and email shows this breakdown.
+4d. **Commissions & sales tax** page: clients pay the groomer directly; each groomer then owes Pet House a commission (default % set on that page, or a custom amount per job). Bruno taps **Received** when it arrives. Groomers see what they owe on their past jobs.
 5. **Edit job** changes the date, time, price or details (with an option to alert the groomers). **Cancel job** tells everyone who answered and the confirmed groomer.
 6. **Team** page: approve new sign-ups, pause groomers, reset passwords, copy the sign-up link.
 7. **History** page: every job by month with totals (jobs done, money, per groomer). Each job page has a timeline of everything that happened to it.

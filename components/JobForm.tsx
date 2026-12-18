@@ -4,6 +4,7 @@ import { createJob, updateJob } from "@/app/actions/admin";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SERVICES, SIZES } from "@/lib/config";
 import { AddressAutocomplete } from "@/components/AddressAutocomplete";
+import { PricingFields } from "@/components/PricingFields";
 
 export type JobDefaults = {
   id: string;
@@ -25,9 +26,20 @@ export type JobDefaults = {
   notes: string;
   client: string;
   client_phone: string;
+  taxed: boolean;
 };
 
-export function JobForm({ today, job }: { today: string; job?: JobDefaults }) {
+export function JobForm({
+  today,
+  job,
+  taxPct,
+  commissionPct,
+}: {
+  today: string;
+  job?: JobDefaults;
+  taxPct: number;
+  commissionPct: number | null;
+}) {
   const [state, action] = useActionState(job ? updateJob : createJob, undefined);
   const notifyLabel =
     job?.status === "confirmed"
@@ -68,14 +80,7 @@ export function JobForm({ today, job }: { today: string; job?: JobDefaults }) {
             ))}
           </select>
         </div>
-        <div>
-          <label className="label" htmlFor="price">Price</label>
-          <div className="relative">
-            <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 font-bold text-navy/60">$</span>
-            <input className="field pl-8" id="price" name="price" type="text" inputMode="decimal" autoComplete="off" placeholder="89.99" defaultValue={job?.price ?? ""} />
-          </div>
-          <p className="mt-1 text-xs text-navy/60">Shown to groomers in the alert and on the job.</p>
-        </div>
+        <PricingFields defaultPrice={job?.price ?? ""} defaultTaxed={job ? job.taxed : true} taxPct={taxPct} commissionPct={commissionPct} />
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="label" htmlFor="dog_name">Dog&apos;s name <span className="font-normal text-navy/50">(optional)</span></label>

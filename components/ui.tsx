@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { fmtDate, fmtPrice, fmtWindow } from "@/lib/format";
+import { breakdown } from "@/lib/money";
+import { PriceLine } from "@/components/PriceBreakdown";
 
 export const STATUS: Record<string, { label: string; cls: string }> = {
   new: { label: "Not sent yet", cls: "bg-sun/25 text-navy" },
@@ -42,6 +44,7 @@ export type JobRow = {
   confirmed_start: string | null;
   confirmed_end: string | null;
   price?: number | string | null;
+  tax_percent?: number | string | null;
 };
 
 export function JobSummary({ job, extra }: { job: JobRow; extra?: React.ReactNode }) {
@@ -66,6 +69,7 @@ export function JobSummary({ job, extra }: { job: JobRow; extra?: React.ReactNod
         <div className="mt-0.5 text-sm text-navy/60">
           {[job.dog_name, job.dog_breed, job.dog_size, job.area].filter(Boolean).join(" · ")}
         </div>
+        <PriceLine b={breakdown(job, null)} />
         {extra}
       </div>
     </div>

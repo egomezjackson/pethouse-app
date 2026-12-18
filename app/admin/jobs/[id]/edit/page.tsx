@@ -4,12 +4,14 @@ import { requireAdmin } from "@/lib/auth";
 import { Header } from "@/components/Header";
 import { JobForm } from "@/components/JobForm";
 import { todayISO } from "@/lib/format";
+import { getMoneySettings } from "@/lib/settings";
 
 export default async function EditJob({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { supabase, profile } = await requireAdmin();
   const { data: j } = await supabase.from("requests").select("*, contact:request_contacts(owner_name,owner_phone,address,unit,city,state,zip)").eq("id", id).maybeSingle();
   if (!j) notFound();
+  const { taxPct, commissionPct } = await getMoneySettings(supabase);
   const confirmed = j.status === "confirmed";
   return (
     <>
@@ -21,6 +23,8 @@ export default async function EditJob({ params }: { params: Promise<{ id: string
         <h1 className="mb-4 mt-1 text-3xl font-bold">Edit job</h1>
         <JobForm
           today={todayISO()}
+          taxPct={j.tax_percent != null && Number(j.tax_percent) > 0 ? Number(j.tax_percent) : taxPct}
+          commissionPct={commissionPct}
           job={{
             id,
             status: j.status,
@@ -39,6 +43,7 @@ export default async function EditJob({ params }: { params: Promise<{ id: string
             state: j.contact?.state ?? "",
             zip: j.contact?.zip ?? "",
             client_phone: j.contact?.owner_phone ?? "",
+            taxed: j.tax_percent != null && Number(j.tax_percent) > 0,
             notes: j.notes ?? "",
             client: j.contact?.owner_name ?? "",
           }}

@@ -8,7 +8,8 @@ import { checkIn, completeJob, respond, withdraw } from "@/app/actions/groomer";
 import { addDays, fmtDate, fmtPrice, fmtWindow, planningWeek, sumMoney, todayISO } from "@/lib/format";
 import { TZ } from "@/lib/config";
 import { ClientCard, type ClientInfo } from "@/components/ClientCard";
-import { commissionOf } from "@/lib/commission";
+import { breakdown } from "@/lib/money";
+import { PriceBreakdown } from "@/components/PriceBreakdown";
 
 type Job = JobRow & {
   assigned_groomer_id: string | null;
@@ -72,7 +73,7 @@ export default async function GroomerHome() {
   const thisMonth = today.slice(0, 7);
   const doneThisMonth = past.filter((j) => j.status === "completed" && (j.confirmed_date ?? "").startsWith(thisMonth)).length;
   const owed = past.filter((j) => j.status === "completed" && !j.paid_at);
-  const owedTotal = sumMoney(owed.map((j) => commissionOf(j, pct)));
+  const owedTotal = sumMoney(owed.map((j) => breakdown(j, pct).toPetHouse));
 
   return (
     <>
@@ -100,6 +101,7 @@ export default async function GroomerHome() {
               return (
                 <div key={j.id} className="card ring-2 ring-emerald-300">
                   <JobSummary job={j} />
+                  <PriceBreakdown b={breakdown(j, pct)} view="groomer" commissionPct={j.payout_amount == null ? pct : null} />
                   <ClientCard
                     c={clients.get(j.id)}
                     smsText={`Hi${clients.get(j.id)?.owner_name ? ` ${clients.get(j.id)!.owner_name}` : ""}! This is ${profile.full_name.split(" ")[0]} from Pet House, your groomer for ${fmtDate(date)}.`}
@@ -152,6 +154,7 @@ export default async function GroomerHome() {
             return (
               <div key={j.id} className="card">
                 <JobSummary job={j} />
+                <PriceBreakdown b={breakdown(j, pct)} view="groomer" commissionPct={j.payout_amount == null ? pct : null} />
                 {j.notes && <p className="mt-3 rounded-2xl bg-sky p-3 text-sm">{j.notes}</p>}
                 {r ? (
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-emerald-50 p-3">
@@ -222,7 +225,7 @@ export default async function GroomerHome() {
               <div className="card flex items-center justify-between py-3">
                 <span className="font-bold">
                   {doneThisMonth} done this month
-                  {owedTotal > 0 ? ` · ${fmtPrice(owedTotal)} commission owed to Pet House` : ""}
+                  {owedTotal > 0 ? ` · you owe Pet House ${fmtPrice(owedTotal)}` : ""}
                 </span>
                 <span className="text-sm font-bold text-brand group-open:hidden">Show</span>
                 <span className="hidden text-sm font-bold text-brand group-open:inline">Hide</span>
@@ -237,13 +240,17 @@ export default async function GroomerHome() {
                       <div className="mt-2 flex flex-wrap gap-2">
                         <StatusChip status={j.status} />
                         {j.status === "completed" &&
-                          (j.paid_at ? (
-                            <span className="chip bg-emerald-100 text-emerald-800">
-                              ✓ Commission paid{j.payout_amount != null ? ` ${fmtPrice(j.payout_amount)}` : ""} · {fmtDate(j.paid_at.slice(0, 10))}
-                            </span>
-                          ) : commissionOf(j, pct) != null ? (
-                            <span className="chip bg-sun/25 text-navy">Owe Pet House {fmtPrice(commissionOf(j, pct))}</span>
-                          ) : null)}
+                          (() => {
+                            const b = breakdown(j, pct);
+                            const parts = b.tax ? ` (commission ${fmtPrice(b.commission)} + tax ${fmtPrice(b.tax)})` : "";
+                            return j.paid_at ? (
+                              <span className="chip bg-emerald-100 text-emerald-800">
+                                ✓ Sent Pet House {fmtPrice(b.toPetHouse)}{parts} · {fmtDate(j.paid_at.slice(0, 10))}
+                              </span>
+                            ) : b.toPetHouse != null ? (
+                              <span className="chip bg-sun/25 text-navy">Owe Pet House {fmtPrice(b.toPetHouse)}{parts}</span>
+                            ) : null;
+                          })()}
                       </div>
                     }
                   />

@@ -7,7 +7,8 @@ import { Timeline, type JobEvent } from "@/components/Timeline";
 import { JobSummary, StatusChip, type JobRow } from "@/components/ui";
 import { assignDirect, confirmResponse, deleteJob, markPaid, markReviewed, sendJob, setJobCommission, setJobStatus, unmarkPaid } from "@/app/actions/admin";
 import { ClientCard, type ClientInfo } from "@/components/ClientCard";
-import { commissionOf } from "@/lib/commission";
+import { breakdown } from "@/lib/money";
+import { PriceBreakdown } from "@/components/PriceBreakdown";
 import { PAY_METHODS, TZ } from "@/lib/config";
 import { fmtDate, fmtDateLong, fmtPrice, fmtWindow, jobName, smsLink, telLink } from "@/lib/format";
 
@@ -69,7 +70,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const responses = (resps ?? []) as Resp[];
   const { data: pctRow } = await supabase.from("app_settings").select("value").eq("key", "commission_percent").maybeSingle();
   const pct = pctRow?.value ? Number(pctRow.value) : null;
-  const commission = commissionOf(job, pct);
+  const money = breakdown(job, pct);
   const team = groomers ?? [];
   const availMap = new Map<string, string[]>();
   (avail ?? []).forEach((a) => {
@@ -98,6 +99,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             {job.sent_at && <span className="text-xs text-navy/50">Last sent {new Date(job.sent_at).toLocaleString("en-US")}</span>}
           </div>
           <ClientCard c={job.contact} note="🔒 Only the groomer you confirm sees the client's name, phone and address." />
+          <PriceBreakdown b={money} view="admin" commissionPct={job.payout_amount == null ? pct : null} />
           {job.notes && <p className="mt-3 rounded-2xl bg-sky p-3 text-sm">{job.notes}</p>}
           {job.status === "confirmed" && (
             <p className="mt-3 text-sm text-navy/70">
@@ -152,18 +154,18 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             </form>
 
             <div className="mt-5 border-t border-navy/5 pt-4">
-              <h3 className="font-bold">💵 Pet House commission</h3>
+              <h3 className="font-bold">💵 Money from {assigned?.full_name ?? "the groomer"}</h3>
               <p className="text-sm text-navy/70">
-                {commission != null
-                  ? `${assigned?.full_name ?? "The groomer"} owes ${fmtPrice(commission)}${
-                      job.payout_amount == null && pct != null ? ` (${pct}% of ${fmtPrice(job.price)})` : " (custom amount)"
-                    }.`
-                  : "Set your commission % on the Commissions page, or enter an amount below."}
+                {money.toPetHouse != null
+                  ? <>Owes Pet House <b className="text-navy">{fmtPrice(money.toPetHouse)}</b>
+                      {money.tax > 0 && <> (commission {fmtPrice(money.commission)} + sales tax {fmtPrice(money.tax)})</>}
+                      {job.payout_amount != null && !job.paid_at && <> · custom commission</>}.</>
+                  : "Set your commission % on the Commissions page, or enter a custom commission below."}
               </p>
               {job.paid_at ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span className="chip bg-emerald-100 px-3 py-1 text-sm text-emerald-800">
-                    Received {fmtPrice(job.payout_amount)} {job.paid_method ? `via ${job.paid_method}` : ""} · {stamp(job.paid_at)}
+                    Received {fmtPrice(money.toPetHouse)} {job.paid_method ? `via ${job.paid_method}` : ""} · {stamp(job.paid_at)}
                   </span>
                   {job.paid_note && <span className="text-sm text-navy/60">“{job.paid_note}”</span>}
                   <form action={unmarkPaid}>
@@ -173,21 +175,18 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                 </div>
               ) : (
                 <>
-                  <form action={markPaid} className="mt-2 grid gap-2 sm:grid-cols-[8rem_9rem_1fr_auto]">
+                  <form action={markPaid} className="mt-2 grid gap-2 sm:grid-cols-[9rem_1fr_auto]">
                     <input type="hidden" name="id" value={job.id} />
-                    <div className="relative">
-                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-bold text-navy/60">$</span>
-                      <input className="field py-2 pl-7" name="amount" type="text" inputMode="decimal" autoComplete="off"
-                        defaultValue={commission != null ? commission.toFixed(2) : ""} placeholder="0.00" />
-                    </div>
                     <select className="field py-2" name="method" defaultValue="Zelle">
                       {PAY_METHODS.map((m) => <option key={m}>{m}</option>)}
                     </select>
                     <input className="field py-2" name="note" placeholder="Note (optional)" />
-                    <SubmitButton className="btn-navy btn-sm">I received it</SubmitButton>
+                    <SubmitButton className="btn-navy btn-sm" confirm={`Mark ${fmtPrice(money.toPetHouse)} as received?`}>
+                      I received {fmtPrice(money.toPetHouse)}
+                    </SubmitButton>
                   </form>
                   <details className="mt-2 text-sm">
-                    <summary className="cursor-pointer text-navy/50">Different commission for this job?</summary>
+                    <summary className="cursor-pointer text-navy/50">Different commission for this job? (sales tax stays the same)</summary>
                     <form action={setJobCommission} className="mt-2 flex flex-wrap items-center gap-2">
                       <input type="hidden" name="id" value={job.id} />
                       <input className="field max-w-[9rem] py-2" name="amount" type="text" inputMode="decimal" autoComplete="off"

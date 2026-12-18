@@ -10,6 +10,8 @@ import type { FormState } from "@/app/actions/auth";
 import { pushToUsers } from "@/lib/push";
 import { logEvent } from "@/lib/events";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { breakdown, taxLabel } from "@/lib/money";
+import { getMoneySettings } from "@/lib/settings";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 
@@ -26,17 +28,40 @@ type Job = {
   notes: string | null;
   status: string;
   price: number | string | null;
+  tax_percent?: number | string | null;
+  payout_amount?: number | string | null;
 };
 
 function jobRows(job: Job): [string, string | null][] {
   return [
     ["When", `${fmtDateLong(job.preferred_date)}, ${fmtWindow(job.window_start, job.window_end)}`],
     ["Service", job.service],
-    ["Price", fmtPrice(job.price)],
     ["Dog", [job.dog_name, job.dog_breed, job.dog_size].filter(Boolean).join(" · ")],
     ["Area", job.area],
     ["Notes", job.notes],
   ];
+}
+
+/** Money rows for groomer emails: price, tax, what to collect, what to send Pet House, what they keep. */
+function moneyRows(job: Job, commissionPct: number | null): [string, string | null][] {
+  const b = breakdown(job, commissionPct);
+  if (b.price == null) return [];
+  return [
+    ["Service price", fmtPrice(b.price)],
+    [taxLabel(b.taxPct) || "Sales tax", b.taxPct == null ? null : fmtPrice(b.tax)],
+    ["Collect from client", fmtPrice(b.clientPays)],
+    [`Pet House commission${commissionPct != null && job.payout_amount == null ? ` (${commissionPct}%)` : ""}`, fmtPrice(b.commission)],
+    ["Sales tax to Pet House", b.tax ? fmtPrice(b.tax) : null],
+    ["You send Pet House", fmtPrice(b.toPetHouse)],
+    ["You keep", fmtPrice(b.groomerKeeps)],
+  ];
+}
+
+/** "$89.99 + $7.99 tax = $97.98" (or just "$89.99"). */
+function priceShort(job: Job) {
+  const b = breakdown(job, null);
+  if (b.price == null) return "";
+  return b.tax ? `${fmtPrice(b.price)} + ${fmtPrice(b.tax)} tax = ${fmtPrice(b.clientPays)}` : fmtPrice(b.price);
 }
 
 async function notifyGroomers(
@@ -45,22 +70,24 @@ async function notifyGroomers(
   groomers: { id: string; email: string }[],
   resend: boolean,
 ) {
+  const { commissionPct } = await getMoneySettings(supabase);
+  const keep = breakdown(job, commissionPct).groomerKeeps;
   await pushToUsers(
     supabase,
     groomers.map((g) => g.id),
     {
       title: `${resend ? "Reminder: " : ""}New job ${fmtDate(job.preferred_date)} 🐾`,
-      body: `${[fmtPrice(job.price), job.service, fmtWindow(job.window_start, job.window_end), job.area].filter(Boolean).join(" · ")}. Tap to take it.`,
+      body: `${[job.service, fmtWindow(job.window_start, job.window_end), job.area].filter(Boolean).join(" · ")}${job.price != null ? ` · ${priceShort(job)}${keep != null ? ` (you keep ${fmtPrice(keep)})` : ""}` : ""}. Tap to take it.`,
       url: "/groomer",
     },
   );
   await sendEmail({
     bcc: groomers.map((g) => g.email),
-    subject: `${resend ? "Reminder: " : ""}New grooming job ${fmtDate(job.preferred_date)}, ${fmtWindow(job.window_start, job.window_end)}${job.price != null ? ` · ${fmtPrice(job.price)}` : ""}`,
+    subject: `${resend ? "Reminder: " : ""}New grooming job ${fmtDate(job.preferred_date)}, ${fmtWindow(job.window_start, job.window_end)}${job.price != null ? ` · ${priceShort(job)}` : ""}`,
     html: emailHtml({
       title: "New grooming job available 🐾",
       intro: "Can you take it? Accept it or propose a time that works for you.",
-      rows: jobRows(job),
+      rows: [...jobRows(job), ...moneyRows(job, commissionPct)],
       cta: { text: "Take it or propose a time", path: "/groomer" },
     }),
   });
@@ -70,6 +97,8 @@ export async function createJob(_: FormState, f: FormData): Promise<FormState> {
   const { supabase } = await requireAdmin();
   const price = parseMoney(s(f, "price"));
   if (price !== null && (Number.isNaN(price) || price < 0)) return { error: "Please enter a valid price, like 89.99." };
+  const { taxPct } = await getMoneySettings(supabase);
+  const jobTax = f.get("taxed") === "on" ? taxPct : 0;
   const { data: id, error } = await supabase.rpc("create_job", {
     p_client: s(f, "client"),
     p_dog_name: s(f, "dog_name"),
@@ -88,9 +117,15 @@ export async function createJob(_: FormState, f: FormData): Promise<FormState> {
     p_state: s(f, "state"),
     p_zip: s(f, "zip"),
     p_client_phone: s(f, "client_phone"),
+    p_tax_percent: jobTax,
   });
   if (error) return { error: error.message };
-  await logEvent(supabase, id as string, "created", `Job created${price != null ? ` · ${fmtPrice(price)}` : ""}`);
+  await logEvent(
+    supabase,
+    id as string,
+    "created",
+    `Job created${price != null ? ` · ${priceShort({ price, tax_percent: jobTax } as Job)}${jobTax ? "" : " (tax-exempt)"}` : ""}`,
+  );
 
   if (f.get("send_now") === "on") {
     const { data: groomers } = await supabase
@@ -179,7 +214,7 @@ async function finalize(
   if (chosen) {
     await pushToUsers(supabase, [groomerId], {
       title: "✅ You're confirmed!",
-      body: `${[fmtPrice(j.price), j.service, j.dog_name].filter(Boolean).join(" · ")} · ${fmtDate(date)}, ${fmtWindow(start, end)}`,
+      body: `${[j.service, j.dog_name].filter(Boolean).join(" · ")} · ${fmtDate(date)}, ${fmtWindow(start, end)}${j.price != null ? ` · collect ${fmtPrice(breakdown(j, null).clientPays)}` : ""}`,
       url: "/groomer",
     });
     await sendEmail({
@@ -193,6 +228,7 @@ async function finalize(
           ["Client", [contact?.owner_name, contact?.owner_phone].filter(Boolean).join(" · ")],
           ["Address", fullAddress(contact)],
           ...jobRows(j).slice(1),
+          ...moneyRows(j, (await getMoneySettings(supabase)).commissionPct),
         ],
         cta: { text: "See my jobs", path: "/groomer" },
       }),
@@ -276,12 +312,17 @@ export async function updateJob(_: FormState, f: FormData): Promise<FormState> {
 
   const { data: before } = await supabase.from("requests").select("*").eq("id", id).single();
   if (!before) return { error: "Job not found." };
+  const { taxPct, commissionPct } = await getMoneySettings(supabase);
+  // Keep the job's own rate if it already had tax; otherwise use today's rate.
+  const taxed = f.get("taxed") === "on";
+  const newTax = taxed ? (before.tax_percent != null && Number(before.tax_percent) > 0 ? Number(before.tax_percent) : taxPct) : 0;
   const patch: Record<string, unknown> = {
     preferred_date: date,
     window_start: start,
     window_end: end,
     service,
     price,
+    tax_percent: newTax,
     dog_name: s(f, "dog_name") || null,
     dog_breed: s(f, "dog_breed") || null,
     dog_size: s(f, "dog_size") || null,
@@ -302,6 +343,8 @@ export async function updateJob(_: FormState, f: FormData): Promise<FormState> {
   const oldPrice = before.price == null ? null : Number(before.price);
   if (oldPrice !== price) changes.push(`price ${fmtPrice(oldPrice) || "none"} → ${fmtPrice(price) || "none"}`);
   if (before.service !== service) changes.push(`service → ${service}`);
+  const hadTax = before.tax_percent != null && Number(before.tax_percent) > 0;
+  if (hadTax !== taxed) changes.push(taxed ? `sales tax added (${newTax}%)` : "marked tax-exempt");
   for (const [k, lbl] of [["dog_name", "dog's name"], ["dog_breed", "breed"], ["dog_size", "size"], ["area", "area"], ["notes", "notes"]] as const) {
     if ((before[k] ?? "") !== (patch[k] ?? "")) changes.push(lbl);
   }
@@ -335,7 +378,7 @@ export async function updateJob(_: FormState, f: FormData): Promise<FormState> {
     q = before.status === "confirmed" ? q.eq("id", before.assigned_groomer_id!) : q;
     const { data: people } = await q;
     const j = job as Job;
-    const summary = [fmtPrice(j.price), j.service, `${fmtDate(date)} ${fmtWindow(start, end)}`].filter(Boolean).join(" · ");
+    const summary = [j.service, `${fmtDate(date)} ${fmtWindow(start, end)}`, priceShort(j)].filter(Boolean).join(" · ");
     await pushToUsers(
       supabase,
       (people ?? []).map((p) => p.id),
@@ -349,8 +392,13 @@ export async function updateJob(_: FormState, f: FormData): Promise<FormState> {
         intro: "Bruno changed some details. Here's the latest.",
         rows:
           before.status === "confirmed"
-            ? [...jobRows(j), ["Client", [contact.owner_name, contact.owner_phone].filter(Boolean).join(" · ")], ["Address", address]]
-            : jobRows(j),
+            ? [
+                ...jobRows(j),
+                ["Client", [contact.owner_name, contact.owner_phone].filter(Boolean).join(" · ")],
+                ["Address", address],
+                ...moneyRows(j, commissionPct),
+              ]
+            : [...jobRows(j), ...moneyRows(j, commissionPct)],
         cta: { text: "See the job", path: "/groomer" },
       }),
     });
@@ -446,15 +494,20 @@ export async function markReviewed(f: FormData) {
   revalidatePath("/admin");
 }
 
-/** Commission % Bruno charges per job (stored in app_settings). */
+/** Bruno's money settings: commission % and sales tax % (stored in app_settings). */
 export async function setCommissionPercent(_: FormState, f: FormData): Promise<FormState> {
   const { supabase } = await requireAdmin();
   const pct = parseMoney(s(f, "percent"));
-  if (pct === null || Number.isNaN(pct) || pct < 0 || pct > 100) return { error: "Enter a percent between 0 and 100, like 20." };
-  const { error } = await supabase.from("app_settings").upsert({ key: "commission_percent", value: String(pct) });
+  if (pct === null || Number.isNaN(pct) || pct < 0 || pct > 100) return { error: "Commission: enter a percent between 0 and 100, like 50." };
+  const tax = Number(s(f, "tax").replace(",", "."));
+  if (!Number.isFinite(tax) || tax < 0 || tax > 25) return { error: "Sales tax: enter a percent like 8.875." };
+  const { error } = await supabase.from("app_settings").upsert([
+    { key: "commission_percent", value: String(pct) },
+    { key: "tax_percent", value: String(tax) },
+  ]);
   if (error) return { error: error.message };
   revalidatePath("/admin/payouts");
-  return { ok: `Saved: ${pct}% of each job.` };
+  return { ok: `Saved: ${pct}% commission, ${tax}% sales tax on new jobs.` };
 }
 
 /**
@@ -466,29 +519,23 @@ export async function markPaid(f: FormData) {
   const ids = f.getAll("id").map(String).filter(Boolean);
   const method = s(f, "method") || null;
   const note = s(f, "note") || null;
-  const typed = parseMoney(s(f, "amount"));
   if (!ids.length) return;
-  if (typed !== null && Number.isNaN(typed)) throw new Error("Please enter a valid amount, like 18.00.");
-  const { data: pctRow } = await supabase.from("app_settings").select("value").eq("key", "commission_percent").maybeSingle();
-  const pct = pctRow?.value ? Number(pctRow.value) : null;
+  const { commissionPct } = await getMoneySettings(supabase);
   for (const id of ids) {
-    const { data: job } = await supabase.from("requests").select("price,payout_amount").eq("id", id).single();
-    const computed =
-      job?.payout_amount != null
-        ? Number(job.payout_amount)
-        : pct != null && job?.price != null
-          ? Math.round(Number(job.price) * pct) / 100
-          : null;
-    const amount = ids.length === 1 && typed !== null ? typed : computed;
+    const { data: job } = await supabase.from("requests").select("price,payout_amount,tax_percent").eq("id", id).single();
+    const b = breakdown(job ?? {}, commissionPct);
+    // Freeze the commission on the record so a later % change doesn't rewrite history.
     await supabase
       .from("requests")
-      .update({ paid_at: new Date().toISOString(), paid_method: method, paid_note: note, payout_amount: amount })
+      .update({ paid_at: new Date().toISOString(), paid_method: method, paid_note: note, payout_amount: b.commission })
       .eq("id", id);
     await logEvent(
       supabase,
       id,
       "paid",
-      `Commission received${amount != null ? ` ${fmtPrice(amount)}` : ""}${method ? ` via ${method}` : ""}${note ? ` — ${note}` : ""}`,
+      `Received ${fmtPrice(b.toPetHouse) || "payment"} from groomer` +
+        (b.tax ? ` (commission ${fmtPrice(b.commission)} + sales tax ${fmtPrice(b.tax)})` : "") +
+        `${method ? ` via ${method}` : ""}${note ? ` — ${note}` : ""}`,
     );
   }
   revalidatePath("/admin/payouts");

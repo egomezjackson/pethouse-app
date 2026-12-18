@@ -3,9 +3,11 @@ import { requireAdmin } from "@/lib/auth";
 import { Header } from "@/components/Header";
 import { JobForm } from "@/components/JobForm";
 import { todayISO } from "@/lib/format";
+import { getMoneySettings } from "@/lib/settings";
 
 export default async function NewJob() {
-  const { profile } = await requireAdmin();
+  const { supabase, profile } = await requireAdmin();
+  const { taxPct, commissionPct } = await getMoneySettings(supabase);
   return (
     <>
       <Header profile={profile} />
@@ -14,7 +16,7 @@ export default async function NewJob() {
           ← Jobs
         </Link>
         <h1 className="mb-4 mt-1 text-3xl font-bold">New job</h1>
-        <JobForm today={todayISO()} />
+        <JobForm today={todayISO()} taxPct={taxPct} commissionPct={commissionPct} />
       </main>
     </>
   );
