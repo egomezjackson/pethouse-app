@@ -78,4 +78,4 @@ Next.js 16 (App Router) + Supabase (Postgres, Auth, row-level security) + Tailwi
 - Upload the before/after photos in the app (needs file storage, e.g. Supabase Storage).
 - Upload a payment receipt/screenshot when marking a payout.
 - Real commission payments through a payment provider (today it's a manual record only).
-- Google Places address autocomplete (needs a Google Maps API key with billing turned on).
+- Address suggestions use Photon (komoot, free, no key, fair use). If it ever gets slow, switch to a paid provider (Google Places, Geoapify).

@@ -3,6 +3,7 @@ import { useActionState } from "react";
 import { createJob, updateJob } from "@/app/actions/admin";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SERVICES, SIZES } from "@/lib/config";
+import { AddressAutocomplete } from "@/components/AddressAutocomplete";
 
 export type JobDefaults = {
   id: string;
@@ -122,7 +123,7 @@ export function JobForm({ today, job }: { today: string; job?: JobDefaults }) {
         </div>
         <div>
           <label className="label" htmlFor="address">Street address</label>
-          <input className="field" id="address" name="address" autoComplete="off" placeholder="123 W 87th St" defaultValue={job?.address ?? ""} />
+          <AddressAutocomplete defaultValue={job?.address ?? ""} />
         </div>
         <div className="grid grid-cols-[1fr_1fr] gap-3">
           <div>
