@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { fmtDate, fmtPrice, fmtWindow } from "@/lib/format";
 import { breakdown } from "@/lib/money";
-import { PriceLine } from "@/components/PriceBreakdown";
 
 export const STATUS: Record<string, { label: string; cls: string }> = {
   new: { label: "Not sent yet", cls: "bg-sun/25 text-navy" },
@@ -51,16 +50,22 @@ export function JobSummary({ job, extra }: { job: JobRow; extra?: React.ReactNod
   const date = job.confirmed_date ?? job.preferred_date;
   const start = job.confirmed_start ?? job.window_start;
   const end = job.confirmed_end ?? job.window_end;
+  const money = breakdown(job, null);
   return (
     <div className="flex gap-4">
       <DateBadge iso={date} />
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-2">
           <div className="font-display text-lg font-bold leading-tight">{job.service}</div>
-          {fmtPrice(job.price) && (
-            <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-0.5 font-display text-lg font-bold text-emerald-800">
-              {fmtPrice(job.price)}
-            </span>
+          {money.price != null && (
+            <div className="shrink-0 text-right">
+              <span className="inline-block rounded-full bg-emerald-100 px-2.5 py-0.5 font-display text-lg font-bold text-emerald-800">
+                {fmtPrice(money.clientPays)}
+              </span>
+              <div className="mt-0.5 text-[11px] font-semibold text-navy/50">
+                {money.tax ? `${fmtPrice(money.price)} + ${fmtPrice(money.tax)} tax` : money.taxPct === 0 ? "tax-exempt" : ""}
+              </div>
+            </div>
           )}
         </div>
         <div className="text-sm font-semibold text-navy/80">
@@ -69,7 +74,6 @@ export function JobSummary({ job, extra }: { job: JobRow; extra?: React.ReactNod
         <div className="mt-0.5 text-sm text-navy/60">
           {[job.dog_name, job.dog_breed, job.dog_size, job.area].filter(Boolean).join(" · ")}
         </div>
-        <PriceLine b={breakdown(job, null)} />
         {extra}
       </div>
     </div>
